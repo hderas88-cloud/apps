@@ -156,6 +156,27 @@ export interface Settings {
   address?: string;
   phone?: string;
   email?: string;
+  logo?: string | null;
+  receipt_message?: string;
+  auto_sku?: boolean;
+  sku_prefix?: string;
+}
+
+export interface InventoryCountItem {
+  product_id: string;
+  product_name: string;
+  system_stock: number;
+  counted_stock: number;
+  difference: number;
+  notes?: string;
+}
+
+export interface InventoryCount {
+  id: string;
+  items: InventoryCountItem[];
+  counted_by?: string;
+  status: string;
+  created_at: string;
 }
 
 export interface DashboardStats {

@@ -135,6 +135,19 @@ export const deleteExpense = (id: string) => api.delete(`/expenses/${id}`);
 export const getInventoryMovements = (product_id?: string, limit?: number) =>
   api.get<InventoryMovement[]>('/inventory-movements', { params: { product_id, limit } }).then(res => res.data);
 
+// Inventory Count
+export const getInventoryCounts = () => api.get('/inventory-counts').then(res => res.data);
+export const createInventoryCount = (data: {
+  items: { product_id: string; product_name: string; system_stock: number; counted_stock: number; difference: number; notes?: string }[];
+  counted_by?: string;
+  apply_adjustments?: boolean;
+}) => api.post('/inventory-counts', data).then(res => res.data);
+export const countSingleProduct = (product_id: string, counted_stock: number, notes?: string) =>
+  api.post('/inventory-counts/single', null, { params: { product_id, counted_stock, notes } }).then(res => res.data);
+
+// SKU Generation
+export const generateSku = () => api.get<{ sku: string }>('/generate-sku').then(res => res.data);
+
 // Settings
 export const getSettings = () => api.get<Settings>('/settings').then(res => res.data);
 export const updateSettings = (data: Settings) => api.put<Settings>('/settings', data).then(res => res.data);

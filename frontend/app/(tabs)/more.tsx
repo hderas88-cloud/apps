@@ -14,9 +14,11 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import {
   getSettings,
   updateSettings,
@@ -80,7 +82,18 @@ export default function More() {
   const [supplierForm, setSupplierForm] = useState({ name: '', email: '', phone: '', contact_person: '' });
   const [categoryForm, setCategoryForm] = useState({ name: '', description: '', color: '#3B82F6' });
   const [expenseForm, setExpenseForm] = useState({ category_id: '', amount: '', description: '' });
-  const [settingsForm, setSettingsForm] = useState({ business_name: '', tax_rate: '', currency: 'USD', phone: '', email: '', address: '' });
+  const [settingsForm, setSettingsForm] = useState({ 
+    business_name: '', 
+    tax_rate: '', 
+    currency: 'USD', 
+    phone: '', 
+    email: '', 
+    address: '',
+    logo: '' as string | null,
+    receipt_message: '¡Gracias por su compra!',
+    auto_sku: false,
+    sku_prefix: '',
+  });
 
   const fetchAllData = async () => {
     try {
@@ -464,6 +477,10 @@ export default function More() {
         phone: settingsForm.phone,
         email: settingsForm.email,
         address: settingsForm.address,
+        logo: settingsForm.logo,
+        receipt_message: settingsForm.receipt_message,
+        auto_sku: settingsForm.auto_sku,
+        sku_prefix: settingsForm.sku_prefix,
       });
       setSettings(updatedSettings);
       setActiveModal(null);
@@ -472,6 +489,26 @@ export default function More() {
       Alert.alert('Error', 'Error al guardar configuración');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const pickLogo = async () => {
+    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permissionResult.granted) {
+      Alert.alert('Permiso requerido', 'Se necesita permiso para acceder a la galería');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+      base64: true,
+    });
+
+    if (!result.canceled && result.assets[0].base64) {
+      setSettingsForm({ ...settingsForm, logo: `data:image/jpeg;base64,${result.assets[0].base64}` });
     }
   };
 
@@ -490,6 +527,10 @@ export default function More() {
       phone: settings?.phone || '',
       email: settings?.email || '',
       address: settings?.address || '',
+      logo: settings?.logo || null,
+      receipt_message: settings?.receipt_message || '¡Gracias por su compra!',
+      auto_sku: settings?.auto_sku || false,
+      sku_prefix: settings?.sku_prefix || '',
     });
   };
 
@@ -1117,6 +1158,26 @@ export default function More() {
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.formContainer}>
+              {/* Logo Section */}
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Logo del Negocio</Text>
+                <TouchableOpacity style={styles.logoSelector} onPress={pickLogo}>
+                  {settingsForm.logo ? (
+                    <Image source={{ uri: settingsForm.logo }} style={styles.logoPreview} />
+                  ) : (
+                    <View style={styles.logoPlaceholder}>
+                      <Ionicons name="image-outline" size={40} color="#64748B" />
+                      <Text style={styles.logoPlaceholderText}>Toca para seleccionar</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+                {settingsForm.logo && (
+                  <TouchableOpacity style={styles.removeLogo} onPress={() => setSettingsForm({ ...settingsForm, logo: null })}>
+                    <Text style={styles.removeLogoText}>Quitar Logo</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>Nombre del Negocio</Text>
                 <TextInput style={styles.formInput} placeholder="Mi Negocio" placeholderTextColor="#64748B" value={settingsForm.business_name} onChangeText={(t) => setSettingsForm({ ...settingsForm, business_name: t })} />
@@ -1147,7 +1208,38 @@ export default function More() {
                 <Text style={styles.formLabel}>Dirección</Text>
                 <TextInput style={styles.formInput} placeholder="Dirección del negocio" placeholderTextColor="#64748B" value={settingsForm.address} onChangeText={(t) => setSettingsForm({ ...settingsForm, address: t })} />
               </View>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveSettings} disabled={saving}>
+
+              {/* Receipt Settings */}
+              <Text style={styles.sectionTitle}>Configuración de Ticket</Text>
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Mensaje en Ticket</Text>
+                <TextInput style={styles.formInput} placeholder="¡Gracias por su compra!" placeholderTextColor="#64748B" value={settingsForm.receipt_message} onChangeText={(t) => setSettingsForm({ ...settingsForm, receipt_message: t })} />
+              </View>
+
+              {/* SKU Settings */}
+              <Text style={styles.sectionTitle}>Configuración de SKU</Text>
+              <View style={styles.formGroup}>
+                <View style={styles.switchRow}>
+                  <View style={styles.switchInfo}>
+                    <Text style={styles.switchLabel}>SKU Automático</Text>
+                    <Text style={styles.switchDescription}>Generar SKU numérico automático</Text>
+                  </View>
+                  <Switch
+                    value={settingsForm.auto_sku}
+                    onValueChange={(value) => setSettingsForm({ ...settingsForm, auto_sku: value })}
+                    trackColor={{ false: '#334155', true: '#3B82F6' }}
+                    thumbColor="#fff"
+                  />
+                </View>
+              </View>
+              {settingsForm.auto_sku && (
+                <View style={styles.formGroup}>
+                  <Text style={styles.formLabel}>Prefijo de SKU (opcional)</Text>
+                  <TextInput style={styles.formInput} placeholder="Ej: PROD-" placeholderTextColor="#64748B" value={settingsForm.sku_prefix} onChangeText={(t) => setSettingsForm({ ...settingsForm, sku_prefix: t })} />
+                </View>
+              )}
+
+              <TouchableOpacity style={[styles.saveBtn, { marginBottom: 30 }]} onPress={handleSaveSettings} disabled={saving}>
                 {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.saveBtnText}>Guardar Configuración</Text>}
               </TouchableOpacity>
             </ScrollView>
@@ -1294,4 +1386,16 @@ const styles = StyleSheet.create({
   paidText: { color: '#10B981' },
   pendingText: { color: '#F59E0B' },
   historyItemFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
+  // Logo styles
+  logoSelector: { backgroundColor: '#0F172A', borderRadius: 12, padding: 20, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  logoPreview: { width: 100, height: 100, borderRadius: 12 },
+  logoPlaceholder: { alignItems: 'center', paddingVertical: 20 },
+  logoPlaceholderText: { color: '#64748B', fontSize: 14, marginTop: 8 },
+  removeLogo: { marginTop: 10, alignItems: 'center' },
+  removeLogoText: { color: '#EF4444', fontSize: 14, fontWeight: '500' },
+  // Switch row styles
+  switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#0F172A', padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#334155' },
+  switchInfo: { flex: 1 },
+  switchLabel: { fontSize: 16, color: '#fff', fontWeight: '500' },
+  switchDescription: { fontSize: 12, color: '#64748B', marginTop: 2 },
 });

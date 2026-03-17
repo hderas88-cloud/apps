@@ -216,6 +216,26 @@ class Settings(BaseModel):
     address: Optional[str] = ""
     phone: Optional[str] = ""
     email: Optional[str] = ""
+    logo: Optional[str] = None  # Base64 image
+    receipt_message: Optional[str] = "¡Gracias por su compra!"
+    auto_sku: bool = False  # Auto-generate numeric SKU
+    sku_prefix: Optional[str] = ""  # Optional prefix for SKU
+
+# ===== INVENTORY COUNT MODEL =====
+class InventoryCountItem(BaseModel):
+    product_id: str
+    product_name: str
+    system_stock: int
+    counted_stock: int
+    difference: int
+    notes: Optional[str] = ""
+
+class InventoryCount(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    items: List[InventoryCountItem]
+    counted_by: Optional[str] = ""
+    status: str = "completed"  # pending, completed
+    created_at: datetime = Field(default_factory=datetime.utcnow)
 
 # ===== HELPER FUNCTIONS =====
 async def get_next_invoice_number():
@@ -235,6 +255,27 @@ async def get_next_purchase_number():
         return_document=True
     )
     return f"PUR-{result['seq']:06d}"
+
+async def get_next_sku():
+    """Generate next numeric SKU"""
+    result = await db.counters.find_one_and_update(
+        {"_id": "sku"},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=True
+    )
+    settings = await db.settings.find_one({"id": "settings"})
+    prefix = settings.get("sku_prefix", "") if settings else ""
+    return f"{prefix}{result['seq']:06d}"
+
+async def get_next_sale_number():
+    result = await db.counters.find_one_and_update(
+        {"_id": "sale"},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=True
+    )
+    return f"VTA-{result['seq']:06d}"
 
 async def log_inventory_movement(product_id: str, product_name: str, movement_type: MovementType, quantity: int, reference_id: str = None, notes: str = ""):
     movement = InventoryMovement(
@@ -968,6 +1009,90 @@ async def get_inventory_report():
         "out_of_stock_items": out_of_stock
     }
 
+# ===== INVENTORY COUNT ENDPOINTS =====
+class InventoryCountCreate(BaseModel):
+    items: List[InventoryCountItem]
+    counted_by: Optional[str] = ""
+    apply_adjustments: bool = True
+
+@api_router.get("/inventory-counts", response_model=List[InventoryCount])
+async def get_inventory_counts():
+    counts = await db.inventory_counts.find().sort("created_at", -1).to_list(100)
+    return [InventoryCount(**count) for count in counts]
+
+@api_router.post("/inventory-counts", response_model=InventoryCount)
+async def create_inventory_count(count_data: InventoryCountCreate):
+    """Create inventory count and optionally apply stock adjustments"""
+    count_obj = InventoryCount(
+        items=count_data.items,
+        counted_by=count_data.counted_by,
+        status="completed"
+    )
+    
+    # Apply stock adjustments if requested
+    if count_data.apply_adjustments:
+        for item in count_data.items:
+            if item.difference != 0:
+                # Update product stock
+                await db.products.update_one(
+                    {"id": item.product_id},
+                    {"$set": {"stock": item.counted_stock, "updated_at": datetime.utcnow()}}
+                )
+                # Log inventory movement
+                movement_type = MovementType.ADJUSTMENT
+                await log_inventory_movement(
+                    item.product_id,
+                    item.product_name,
+                    movement_type,
+                    item.difference,
+                    count_obj.id,
+                    f"Conteo físico: {item.notes or 'Ajuste de inventario'}"
+                )
+    
+    await db.inventory_counts.insert_one(count_obj.model_dump())
+    return count_obj
+
+@api_router.post("/inventory-counts/single")
+async def count_single_product(product_id: str, counted_stock: int, notes: Optional[str] = ""):
+    """Count a single product and adjust stock"""
+    product = await db.products.find_one({"id": product_id})
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    
+    system_stock = product["stock"]
+    difference = counted_stock - system_stock
+    
+    # Update stock
+    await db.products.update_one(
+        {"id": product_id},
+        {"$set": {"stock": counted_stock, "updated_at": datetime.utcnow()}}
+    )
+    
+    # Log movement
+    if difference != 0:
+        await log_inventory_movement(
+            product_id,
+            product["name"],
+            MovementType.ADJUSTMENT,
+            difference,
+            notes=f"Conteo físico: {notes or 'Ajuste individual'}"
+        )
+    
+    return {
+        "product_id": product_id,
+        "product_name": product["name"],
+        "previous_stock": system_stock,
+        "new_stock": counted_stock,
+        "difference": difference
+    }
+
+# ===== SKU GENERATION ENDPOINT =====
+@api_router.get("/generate-sku")
+async def generate_sku():
+    """Generate next numeric SKU"""
+    sku = await get_next_sku()
+    return {"sku": sku}
+
 # ===== SEED DATA ENDPOINT =====
 @api_router.post("/seed-data")
 async def seed_sample_data():
@@ -1088,6 +1213,8 @@ async def seed_sample_data():
     # Initialize counters
     await db.counters.insert_one({"_id": "invoice", "seq": 1000})
     await db.counters.insert_one({"_id": "purchase", "seq": 100})
+    await db.counters.insert_one({"_id": "sku", "seq": 0})
+    await db.counters.insert_one({"_id": "sale", "seq": 1000})
     
     return {
         "message": "Sample data created successfully",
