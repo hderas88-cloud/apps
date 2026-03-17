@@ -13,12 +13,16 @@ import {
   RefreshControl,
   Image,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import * as MailComposer from 'expo-mail-composer';
 import { getProducts, getCategories, createSale, getCustomers, getSettings, getProductByBarcode } from '../../src/services/api';
-import { Product, Category, Customer, PaymentMethod, Settings } from '../../src/types';
+import { Product, Category, Customer, PaymentMethod, Settings, Sale } from '../../src/types';
 import { useCartStore } from '../../src/store/cartStore';
 import { formatCurrency } from '../../src/utils/formatters';
 
@@ -35,12 +39,15 @@ export default function POS() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [showScannerModal, setShowScannerModal] = useState(false);
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [discount, setDiscount] = useState(0);
+  const [discountInput, setDiscountInput] = useState('');
   const [processing, setProcessing] = useState(false);
-  const [lastSale, setLastSale] = useState<any>(null);
+  const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
 
   const cart = useCartStore();
 
@@ -156,6 +163,7 @@ export default function POS() {
       setLastSale(sale);
       cart.clearCart();
       setDiscount(0);
+      setDiscountInput('');
       setSelectedCustomer(null);
       setShowPaymentModal(false);
       setShowCartModal(false);
@@ -167,6 +175,165 @@ export default function POS() {
       Alert.alert('Error', error.response?.data?.detail || 'Error al procesar la venta');
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handleApplyDiscount = () => {
+    const value = parseFloat(discountInput);
+    if (isNaN(value) || value < 0) {
+      Alert.alert('Error', 'Ingresa un valor de descuento válido');
+      return;
+    }
+    const subtotal = cart.getSubtotal();
+    if (value > subtotal) {
+      Alert.alert('Error', 'El descuento no puede ser mayor al subtotal');
+      return;
+    }
+    setDiscount(value);
+  };
+
+  const generateReceiptHTML = (sale: Sale) => {
+    const logoHtml = settings?.logo 
+      ? `<img src="${settings.logo}" style="width: 80px; height: 80px; object-fit: contain; margin-bottom: 10px;" />`
+      : '';
+
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="UTF-8">
+          <style>
+            body { font-family: 'Courier New', monospace; max-width: 300px; margin: 0 auto; padding: 20px; font-size: 12px; }
+            .header { text-align: center; margin-bottom: 20px; border-bottom: 1px dashed #000; padding-bottom: 15px; }
+            .business-name { font-size: 18px; font-weight: bold; margin-bottom: 5px; }
+            .business-info { font-size: 10px; color: #333; }
+            .invoice-info { margin-bottom: 15px; font-size: 11px; }
+            .items-header { display: flex; justify-content: space-between; border-bottom: 1px solid #000; padding-bottom: 5px; margin-bottom: 5px; font-weight: bold; }
+            .item { display: flex; justify-content: space-between; margin-bottom: 5px; }
+            .item-name { flex: 1; }
+            .item-qty { width: 40px; text-align: center; }
+            .item-price { width: 70px; text-align: right; }
+            .totals { margin-top: 15px; border-top: 1px dashed #000; padding-top: 10px; }
+            .total-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+            .grand-total { font-size: 16px; font-weight: bold; border-top: 2px solid #000; padding-top: 10px; margin-top: 10px; }
+            .footer { text-align: center; margin-top: 20px; border-top: 1px dashed #000; padding-top: 15px; font-size: 11px; }
+            .thank-you { font-size: 14px; font-weight: bold; margin-bottom: 5px; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            ${logoHtml}
+            <div class="business-name">${settings?.business_name || 'Mi Negocio'}</div>
+            <div class="business-info">
+              ${settings?.address ? `<div>${settings.address}</div>` : ''}
+              ${settings?.phone ? `<div>Tel: ${settings.phone}</div>` : ''}
+              ${settings?.email ? `<div>${settings.email}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="invoice-info">
+            <div><strong>Ticket:</strong> ${sale.invoice_number}</div>
+            <div><strong>Fecha:</strong> ${new Date(sale.created_at).toLocaleString('es-ES')}</div>
+            ${selectedCustomer ? `<div><strong>Cliente:</strong> ${selectedCustomer.name}</div>` : ''}
+            <div><strong>Pago:</strong> ${sale.payment_method === 'cash' ? 'Efectivo' : sale.payment_method === 'card' ? 'Tarjeta' : 'Transferencia'}</div>
+          </div>
+
+          <div class="items">
+            <div class="items-header">
+              <span class="item-name">Producto</span>
+              <span class="item-qty">Cant</span>
+              <span class="item-price">Total</span>
+            </div>
+            ${sale.items.map(item => `
+              <div class="item">
+                <span class="item-name">${item.product_name}</span>
+                <span class="item-qty">${item.quantity}</span>
+                <span class="item-price">${formatCurrency(item.subtotal)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="totals">
+            <div class="total-row">
+              <span>Subtotal:</span>
+              <span>${formatCurrency(sale.subtotal)}</span>
+            </div>
+            ${sale.tax_amount > 0 ? `
+              <div class="total-row">
+                <span>IVA (${sale.tax_rate}%):</span>
+                <span>${formatCurrency(sale.tax_amount)}</span>
+              </div>
+            ` : ''}
+            ${sale.discount > 0 ? `
+              <div class="total-row">
+                <span>Descuento:</span>
+                <span>-${formatCurrency(sale.discount)}</span>
+              </div>
+            ` : ''}
+            <div class="total-row grand-total">
+              <span>TOTAL:</span>
+              <span>${formatCurrency(sale.total)}</span>
+            </div>
+          </div>
+
+          <div class="footer">
+            <div class="thank-you">${settings?.receipt_message || '¡Gracias por su compra!'}</div>
+            <div>Conserve su ticket</div>
+          </div>
+        </body>
+      </html>
+    `;
+  };
+
+  const handlePrintReceipt = async () => {
+    if (!lastSale) return;
+    try {
+      const html = generateReceiptHTML(lastSale);
+      await Print.printAsync({ html });
+    } catch (error) {
+      Alert.alert('Error', 'No se pudo imprimir el ticket');
+    }
+  };
+
+  const handleShareReceipt = async () => {
+    if (!lastSale) return;
+    try {
+      const html = generateReceiptHTML(lastSale);
+      const { uri } = await Print.printToFileAsync({ html });
+      
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/pdf',
+          dialogTitle: 'Compartir Ticket',
+        });
+      } else {
+        Alert.alert('Error', 'Compartir no está disponible en este dispositivo');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'No se pudo compartir el ticket');
+    }
+  };
+
+  const handleEmailReceipt = async () => {
+    if (!lastSale) return;
+    try {
+      const isAvailable = await MailComposer.isAvailableAsync();
+      if (!isAvailable) {
+        Alert.alert('Error', 'El correo no está disponible en este dispositivo');
+        return;
+      }
+
+      const html = generateReceiptHTML(lastSale);
+      const { uri } = await Print.printToFileAsync({ html });
+
+      await MailComposer.composeAsync({
+        recipients: selectedCustomer?.email ? [selectedCustomer.email] : [],
+        subject: `Ticket de Compra - ${lastSale.invoice_number}`,
+        body: `Adjunto su ticket de compra.\n\nTotal: ${formatCurrency(lastSale.total)}\nFecha: ${new Date(lastSale.created_at).toLocaleString('es-ES')}\n\nGracias por su preferencia.`,
+        attachments: [uri],
+      });
+    } catch (error) {
+      Alert.alert('Error', 'No se pudo enviar el correo');
     }
   };
 
@@ -428,13 +595,41 @@ export default function POS() {
               })}
             </ScrollView>
 
-            <TouchableOpacity style={styles.customerSelector}>
-              <Ionicons name="person" size={20} color="#64748B" />
-              <Text style={styles.customerText}>
-                {selectedCustomer ? selectedCustomer.name : 'Cliente General'}
+            {/* Customer Selector */}
+            <TouchableOpacity style={styles.customerSelector} onPress={() => setShowCustomerModal(true)}>
+              <Ionicons name="person" size={20} color={selectedCustomer ? '#10B981' : '#64748B'} />
+              <Text style={[styles.customerText, selectedCustomer && styles.customerTextSelected]}>
+                {selectedCustomer ? selectedCustomer.name : 'Seleccionar Cliente'}
               </Text>
               <Ionicons name="chevron-down" size={20} color="#64748B" />
             </TouchableOpacity>
+
+            {/* Discount Input */}
+            <View style={styles.discountSection}>
+              <View style={styles.discountInputContainer}>
+                <Ionicons name="pricetag" size={18} color="#64748B" />
+                <TextInput
+                  style={styles.discountInput}
+                  placeholder="Descuento ($)"
+                  placeholderTextColor="#64748B"
+                  keyboardType="decimal-pad"
+                  value={discountInput}
+                  onChangeText={setDiscountInput}
+                />
+                <TouchableOpacity 
+                  style={styles.applyDiscountBtn}
+                  onPress={handleApplyDiscount}
+                >
+                  <Text style={styles.applyDiscountText}>Aplicar</Text>
+                </TouchableOpacity>
+              </View>
+              {discount > 0 && (
+                <TouchableOpacity style={styles.removeDiscountBtn} onPress={() => { setDiscount(0); setDiscountInput(''); }}>
+                  <Ionicons name="close-circle" size={16} color="#EF4444" />
+                  <Text style={styles.removeDiscountText}>Quitar descuento</Text>
+                </TouchableOpacity>
+              )}
+            </View>
 
             <View style={styles.cartSummary}>
               <View style={styles.summaryRow}>
@@ -559,29 +754,99 @@ export default function POS() {
             </View>
             <Text style={styles.successTitle}>¡Venta Completada!</Text>
             <Text style={styles.successInvoice}>
-              Factura: {lastSale?.invoice_number}
+              Ticket: {lastSale?.invoice_number}
             </Text>
             <Text style={styles.successTotal}>
               Total: {formatCurrency(lastSale?.total || 0)}
             </Text>
 
             <View style={styles.successActions}>
-              <TouchableOpacity
-                style={styles.printBtn}
-                onPress={() => {
-                  Alert.alert('Imprimir', 'Función de impresión próximamente');
-                }}
-              >
+              <TouchableOpacity style={styles.printBtn} onPress={handlePrintReceipt}>
                 <Ionicons name="print" size={20} color="#3B82F6" />
-                <Text style={styles.printBtnText}>Imprimir Ticket</Text>
+                <Text style={styles.printBtnText}>Imprimir</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.newSaleBtn}
-                onPress={() => setShowSuccessModal(false)}
-              >
-                <Text style={styles.newSaleBtnText}>Nueva Venta</Text>
+              <TouchableOpacity style={styles.shareBtn} onPress={handleShareReceipt}>
+                <Ionicons name="share-outline" size={20} color="#8B5CF6" />
+                <Text style={styles.shareBtnText}>Compartir</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.emailBtn} onPress={handleEmailReceipt}>
+                <Ionicons name="mail" size={20} color="#F59E0B" />
+                <Text style={styles.emailBtnText}>Email</Text>
               </TouchableOpacity>
             </View>
+            
+            <TouchableOpacity
+              style={styles.newSaleBtn}
+              onPress={() => setShowSuccessModal(false)}
+            >
+              <Text style={styles.newSaleBtnText}>Nueva Venta</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Customer Selection Modal */}
+      <Modal visible={showCustomerModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.customerModal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Seleccionar Cliente</Text>
+              <TouchableOpacity onPress={() => setShowCustomerModal(false)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.customerSearchContainer}>
+              <Ionicons name="search" size={20} color="#64748B" />
+              <TextInput
+                style={styles.customerSearchInput}
+                placeholder="Buscar cliente..."
+                placeholderTextColor="#64748B"
+                value={customerSearch}
+                onChangeText={setCustomerSearch}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.customerOption, !selectedCustomer && styles.customerOptionActive]}
+              onPress={() => { setSelectedCustomer(null); setShowCustomerModal(false); }}
+            >
+              <View style={styles.customerOptionIcon}>
+                <Ionicons name="person-outline" size={24} color="#64748B" />
+              </View>
+              <View style={styles.customerOptionInfo}>
+                <Text style={styles.customerOptionName}>Cliente General</Text>
+                <Text style={styles.customerOptionDetail}>Sin datos de contacto</Text>
+              </View>
+              {!selectedCustomer && <Ionicons name="checkmark-circle" size={24} color="#10B981" />}
+            </TouchableOpacity>
+
+            <ScrollView style={styles.customerList}>
+              {customers
+                .filter(c => c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
+                            c.email?.toLowerCase().includes(customerSearch.toLowerCase()) ||
+                            c.phone?.includes(customerSearch))
+                .map(customer => (
+                  <TouchableOpacity
+                    key={customer.id}
+                    style={[styles.customerOption, selectedCustomer?.id === customer.id && styles.customerOptionActive]}
+                    onPress={() => { setSelectedCustomer(customer); setShowCustomerModal(false); }}
+                  >
+                    <View style={[styles.customerOptionIcon, { backgroundColor: '#3B82F622' }]}>
+                      <Ionicons name="person" size={24} color="#3B82F6" />
+                    </View>
+                    <View style={styles.customerOptionInfo}>
+                      <Text style={styles.customerOptionName}>{customer.name}</Text>
+                      <Text style={styles.customerOptionDetail}>
+                        {customer.phone || customer.email || 'Sin contacto'}
+                      </Text>
+                    </View>
+                    {selectedCustomer?.id === customer.id && (
+                      <Ionicons name="checkmark-circle" size={24} color="#10B981" />
+                    )}
+                  </TouchableOpacity>
+                ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -692,9 +957,34 @@ const styles = StyleSheet.create({
   successTitle: { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 12 },
   successInvoice: { fontSize: 16, color: '#94A3B8', marginBottom: 8 },
   successTotal: { fontSize: 24, fontWeight: '700', color: '#10B981', marginBottom: 32 },
-  successActions: { flexDirection: 'row', gap: 12, width: '100%' },
-  printBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: 12, backgroundColor: '#3B82F622', borderWidth: 1, borderColor: '#3B82F6' },
-  printBtnText: { color: '#3B82F6', fontSize: 16, fontWeight: '600' },
-  newSaleBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: '#10B981' },
+  successActions: { flexDirection: 'row', gap: 12, width: '100%', marginBottom: 16 },
+  printBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: 12, backgroundColor: '#3B82F622', borderWidth: 1, borderColor: '#3B82F6' },
+  printBtnText: { color: '#3B82F6', fontSize: 14, fontWeight: '600' },
+  shareBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: 12, backgroundColor: '#8B5CF622', borderWidth: 1, borderColor: '#8B5CF6' },
+  shareBtnText: { color: '#8B5CF6', fontSize: 14, fontWeight: '600' },
+  emailBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: 12, backgroundColor: '#F59E0B22', borderWidth: 1, borderColor: '#F59E0B' },
+  emailBtnText: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
+  newSaleBtn: { width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: '#10B981' },
   newSaleBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  // Customer Text
+  customerTextSelected: { color: '#10B981', fontWeight: '600' },
+  // Discount Section
+  discountSection: { marginHorizontal: 20, marginTop: 12 },
+  discountInputContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0F172A', borderRadius: 12, paddingHorizontal: 12, gap: 8 },
+  discountInput: { flex: 1, height: 44, color: '#fff', fontSize: 14 },
+  applyDiscountBtn: { backgroundColor: '#10B981', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 },
+  applyDiscountText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  removeDiscountBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, alignSelf: 'flex-start' },
+  removeDiscountText: { color: '#EF4444', fontSize: 12 },
+  // Customer Modal
+  customerModal: { backgroundColor: '#1E293B', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '80%', paddingBottom: 32 },
+  customerSearchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0F172A', marginHorizontal: 20, marginVertical: 16, borderRadius: 12, paddingHorizontal: 12, gap: 8 },
+  customerSearchInput: { flex: 1, height: 44, color: '#fff', fontSize: 14 },
+  customerList: { maxHeight: 400 },
+  customerOption: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#334155', gap: 12 },
+  customerOptionActive: { backgroundColor: '#10B98122' },
+  customerOptionIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center' },
+  customerOptionInfo: { flex: 1 },
+  customerOptionName: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  customerOptionDetail: { fontSize: 13, color: '#64748B', marginTop: 2 },
 });

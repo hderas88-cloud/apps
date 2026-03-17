@@ -24,19 +24,27 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
+  countSingleProduct,
+  generateSku,
+  getSettings,
 } from '../../src/services/api';
-import { Product, Category } from '../../src/types';
+import { Product, Category, Settings } from '../../src/types';
 import { formatCurrency } from '../../src/utils/formatters';
 
 export default function Products() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showLowStock, setShowLowStock] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [showCountModal, setShowCountModal] = useState(false);
+  const [countingProduct, setCountingProduct] = useState<Product | null>(null);
+  const [countedStock, setCountedStock] = useState('');
+  const [countNotes, setCountNotes] = useState('');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -55,12 +63,14 @@ export default function Products() {
 
   const fetchData = async () => {
     try {
-      const [productsData, categoriesData] = await Promise.all([
+      const [productsData, categoriesData, settingsData] = await Promise.all([
         getProducts({ low_stock: showLowStock, active_only: false }),
         getCategories(),
+        getSettings(),
       ]);
       setProducts(productsData);
       setCategories(categoriesData);
+      setSettings(settingsData);
     } catch (error) {
       console.error('Error al cargar datos:', error);
     } finally {
@@ -139,11 +149,23 @@ export default function Products() {
     );
   };
 
-  const openAddModal = () => {
+  const openAddModal = async () => {
     setEditingProduct(null);
+    let autoSku = '';
+    
+    // Generate SKU if auto_sku is enabled
+    if (settings?.auto_sku) {
+      try {
+        const result = await generateSku();
+        autoSku = result.sku;
+      } catch (error) {
+        console.error('Error generating SKU:', error);
+      }
+    }
+    
     setFormData({
       name: '',
-      sku: '',
+      sku: autoSku,
       category_id: categories[0]?.id || '',
       price: '',
       cost: '',
@@ -171,6 +193,43 @@ export default function Products() {
       image: product.image || null,
     });
     setShowModal(true);
+  };
+
+  const openCountModal = (product: Product) => {
+    setCountingProduct(product);
+    setCountedStock(product.stock.toString());
+    setCountNotes('');
+    setShowCountModal(true);
+  };
+
+  const handleSaveCount = async () => {
+    if (!countingProduct) return;
+    
+    const counted = parseInt(countedStock);
+    if (isNaN(counted) || counted < 0) {
+      Alert.alert('Error', 'Ingresa una cantidad válida');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const result = await countSingleProduct(countingProduct.id, counted, countNotes);
+      
+      Alert.alert(
+        'Conteo Completado',
+        `Producto: ${result.product_name}\n` +
+        `Stock anterior: ${result.previous_stock}\n` +
+        `Stock nuevo: ${result.new_stock}\n` +
+        `Diferencia: ${result.difference > 0 ? '+' : ''}${result.difference}`
+      );
+      
+      setShowCountModal(false);
+      await fetchData();
+    } catch (error: any) {
+      Alert.alert('Error', error.response?.data?.detail || 'Error al guardar conteo');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSave = async () => {
@@ -289,6 +348,12 @@ export default function Products() {
         </View>
       </View>
       <View style={styles.productActions}>
+        <TouchableOpacity
+          style={styles.actionBtn}
+          onPress={() => openCountModal(product)}
+        >
+          <Ionicons name="calculator-outline" size={18} color="#10B981" />
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.actionBtn}
           onPress={() => openEditModal(product)}
@@ -616,6 +681,95 @@ export default function Products() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Count Modal */}
+      <Modal visible={showCountModal} animationType="fade" transparent>
+        <View style={styles.countModalOverlay}>
+          <View style={styles.countModal}>
+            <View style={styles.countModalHeader}>
+              <Ionicons name="calculator" size={32} color="#10B981" />
+              <Text style={styles.countModalTitle}>Conteo Físico</Text>
+            </View>
+
+            {countingProduct && (
+              <>
+                <View style={styles.countProductInfo}>
+                  <Text style={styles.countProductName}>{countingProduct.name}</Text>
+                  <Text style={styles.countProductSku}>{countingProduct.sku}</Text>
+                </View>
+
+                <View style={styles.countStockInfo}>
+                  <View style={styles.countStockItem}>
+                    <Text style={styles.countStockLabel}>Stock en Sistema</Text>
+                    <Text style={styles.countStockValue}>{countingProduct.stock}</Text>
+                  </View>
+                  <View style={styles.countStockDivider}>
+                    <Ionicons name="arrow-forward" size={24} color="#64748B" />
+                  </View>
+                  <View style={styles.countStockItem}>
+                    <Text style={styles.countStockLabel}>Stock Físico</Text>
+                    <TextInput
+                      style={styles.countStockInput}
+                      value={countedStock}
+                      onChangeText={setCountedStock}
+                      keyboardType="number-pad"
+                      placeholder="0"
+                      placeholderTextColor="#64748B"
+                    />
+                  </View>
+                </View>
+
+                {countedStock && parseInt(countedStock) !== countingProduct.stock && (
+                  <View style={[
+                    styles.countDifference,
+                    parseInt(countedStock) > countingProduct.stock ? styles.countDifferencePositive : styles.countDifferenceNegative
+                  ]}>
+                    <Text style={styles.countDifferenceLabel}>Diferencia:</Text>
+                    <Text style={[
+                      styles.countDifferenceValue,
+                      parseInt(countedStock) > countingProduct.stock ? styles.positiveText : styles.negativeText
+                    ]}>
+                      {parseInt(countedStock) - countingProduct.stock > 0 ? '+' : ''}{parseInt(countedStock) - countingProduct.stock}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.countNotesGroup}>
+                  <Text style={styles.countNotesLabel}>Notas (opcional)</Text>
+                  <TextInput
+                    style={styles.countNotesInput}
+                    value={countNotes}
+                    onChangeText={setCountNotes}
+                    placeholder="Ej: Ajuste por inventario dañado"
+                    placeholderTextColor="#64748B"
+                    multiline
+                  />
+                </View>
+              </>
+            )}
+
+            <View style={styles.countModalActions}>
+              <TouchableOpacity
+                style={styles.countCancelBtn}
+                onPress={() => setShowCountModal(false)}
+              >
+                <Text style={styles.countCancelBtnText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.countSaveBtn, saving && styles.savingBtn]}
+                onPress={handleSaveCount}
+                disabled={saving}
+              >
+                {saving ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={styles.countSaveBtnText}>Guardar Conteo</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -686,4 +840,33 @@ const styles = StyleSheet.create({
   previewImage: { width: '100%', height: '100%' },
   removeImageBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#EF444422', borderRadius: 8 },
   removeImageText: { color: '#EF4444', fontSize: 14 },
+  // Count Modal Styles
+  countModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  countModal: { backgroundColor: '#1E293B', borderRadius: 24, padding: 24, width: '100%', maxWidth: 400 },
+  countModalHeader: { alignItems: 'center', marginBottom: 20 },
+  countModalTitle: { fontSize: 22, fontWeight: '700', color: '#fff', marginTop: 12 },
+  countProductInfo: { alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: '#334155' },
+  countProductName: { fontSize: 18, fontWeight: '600', color: '#fff', textAlign: 'center' },
+  countProductSku: { fontSize: 14, color: '#64748B', marginTop: 4 },
+  countStockInfo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
+  countStockItem: { alignItems: 'center', flex: 1 },
+  countStockLabel: { fontSize: 12, color: '#64748B', marginBottom: 8 },
+  countStockValue: { fontSize: 32, fontWeight: '700', color: '#fff' },
+  countStockInput: { fontSize: 32, fontWeight: '700', color: '#10B981', backgroundColor: '#0F172A', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 8, textAlign: 'center', minWidth: 100, borderWidth: 2, borderColor: '#10B981' },
+  countStockDivider: { paddingHorizontal: 16 },
+  countDifference: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, marginBottom: 16 },
+  countDifferencePositive: { backgroundColor: '#10B98122' },
+  countDifferenceNegative: { backgroundColor: '#EF444422' },
+  countDifferenceLabel: { fontSize: 14, color: '#94A3B8' },
+  countDifferenceValue: { fontSize: 20, fontWeight: '700' },
+  positiveText: { color: '#10B981' },
+  negativeText: { color: '#EF4444' },
+  countNotesGroup: { marginBottom: 20 },
+  countNotesLabel: { fontSize: 14, color: '#94A3B8', marginBottom: 8 },
+  countNotesInput: { backgroundColor: '#0F172A', borderRadius: 12, padding: 14, color: '#fff', fontSize: 14, borderWidth: 1, borderColor: '#334155', minHeight: 60, textAlignVertical: 'top' },
+  countModalActions: { flexDirection: 'row', gap: 12 },
+  countCancelBtn: { flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: '#334155', alignItems: 'center' },
+  countCancelBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  countSaveBtn: { flex: 2, paddingVertical: 14, borderRadius: 12, backgroundColor: '#10B981', alignItems: 'center' },
+  countSaveBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
 });
