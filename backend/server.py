@@ -151,6 +151,11 @@ class Invoice(InvoiceBase):
     created_at: datetime = Field(default_factory=datetime.utcnow)
     paid_at: Optional[datetime] = None
 
+class PurchasePaymentStatus(str, Enum):
+    PENDING = "pending"
+    PAID = "paid"
+    PARTIAL = "partial"
+
 class PurchaseItem(BaseModel):
     product_id: str
     product_name: str
@@ -165,12 +170,15 @@ class PurchaseBase(BaseModel):
     subtotal: float
     tax_amount: float = 0.0
     total: float
+    payment_status: PurchasePaymentStatus = PurchasePaymentStatus.PENDING
+    payment_method: Optional[PaymentMethod] = None
     notes: Optional[str] = ""
 
 class Purchase(PurchaseBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     purchase_number: str = ""
     created_at: datetime = Field(default_factory=datetime.utcnow)
+    paid_at: Optional[datetime] = None
 
 class ExpenseCategoryBase(BaseModel):
     name: str
@@ -597,12 +605,24 @@ async def cancel_invoice(invoice_id: str):
 
 # ===== PURCHASES ENDPOINTS =====
 @api_router.get("/purchases", response_model=List[Purchase])
-async def get_purchases(supplier_id: Optional[str] = None):
+async def get_purchases(
+    supplier_id: Optional[str] = None,
+    payment_status: Optional[str] = None
+):
     query = {}
     if supplier_id:
         query["supplier_id"] = supplier_id
+    if payment_status:
+        query["payment_status"] = payment_status
     purchases = await db.purchases.find(query).sort("created_at", -1).to_list(1000)
     return [Purchase(**pur) for pur in purchases]
+
+@api_router.get("/purchases/{purchase_id}", response_model=Purchase)
+async def get_purchase(purchase_id: str):
+    purchase = await db.purchases.find_one({"id": purchase_id})
+    if not purchase:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    return Purchase(**purchase)
 
 @api_router.post("/purchases", response_model=Purchase)
 async def create_purchase(purchase: PurchaseBase):
@@ -612,10 +632,17 @@ async def create_purchase(purchase: PurchaseBase):
     supplier = await db.suppliers.find_one({"id": purchase.supplier_id})
     supplier_name = supplier["name"] if supplier else ""
     
+    # Set paid_at if payment is made immediately
+    paid_at = datetime.utcnow() if purchase.payment_status == PurchasePaymentStatus.PAID else None
+    
+    # Exclude supplier_name from model_dump to avoid duplicate
+    purchase_data = purchase.model_dump(exclude={'supplier_name'})
+    
     pur_obj = Purchase(
-        **purchase.model_dump(),
+        **purchase_data,
         purchase_number=purchase_number,
-        supplier_name=supplier_name
+        supplier_name=supplier_name,
+        paid_at=paid_at
     )
     
     # Update product stock
@@ -641,6 +668,39 @@ async def create_purchase(purchase: PurchaseBase):
     
     await db.purchases.insert_one(pur_obj.model_dump())
     return pur_obj
+
+@api_router.put("/purchases/{purchase_id}/pay")
+async def pay_purchase(purchase_id: str, payment_method: PaymentMethod):
+    """Mark a purchase as paid"""
+    purchase = await db.purchases.find_one({"id": purchase_id})
+    if not purchase:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    
+    if purchase.get("payment_status") == "paid":
+        raise HTTPException(status_code=400, detail="Purchase is already paid")
+    
+    await db.purchases.update_one(
+        {"id": purchase_id},
+        {"$set": {
+            "payment_status": PurchasePaymentStatus.PAID,
+            "payment_method": payment_method,
+            "paid_at": datetime.utcnow()
+        }}
+    )
+    
+    return {"message": "Purchase marked as paid"}
+
+@api_router.delete("/purchases/{purchase_id}")
+async def delete_purchase(purchase_id: str):
+    """Delete a purchase (only if pending)"""
+    purchase = await db.purchases.find_one({"id": purchase_id})
+    if not purchase:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    
+    result = await db.purchases.delete_one({"id": purchase_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    return {"message": "Purchase deleted"}
 
 # ===== EXPENSE CATEGORIES ENDPOINTS =====
 @api_router.get("/expense-categories", response_model=List[ExpenseCategory])

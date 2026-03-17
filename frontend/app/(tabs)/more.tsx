@@ -13,6 +13,7 @@ import {
   RefreshControl,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -32,15 +33,21 @@ import {
   updateCategory,
   deleteCategory,
   getExpenseCategories,
-  createExpenseCategory,
   getExpenses,
   createExpense,
   deleteExpense,
+  getProducts,
+  createPurchase,
+  getPurchases,
+  payPurchase,
+  getInvoices,
+  payInvoice,
+  cancelInvoice,
 } from '../../src/services/api';
-import { Settings, Customer, Supplier, Category, ExpenseCategory, Expense } from '../../src/types';
-import { formatCurrency, formatDate } from '../../src/utils/formatters';
+import { Settings, Customer, Supplier, Category, ExpenseCategory, Expense, Product, Purchase, Invoice, PaymentMethod, PurchasePaymentStatus } from '../../src/types';
+import { formatCurrency, formatDate, formatDateTime } from '../../src/utils/formatters';
 
-type ModalType = 'customers' | 'suppliers' | 'categories' | 'expenses' | 'settings' | null;
+type ModalType = 'customers' | 'suppliers' | 'categories' | 'expenses' | 'settings' | 'purchases' | 'invoices' | null;
 
 export default function More() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -49,11 +56,24 @@ export default function More() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [expenseCategories, setExpenseCategories] = useState<ExpenseCategory[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [saving, setSaving] = useState(false);
+
+  // Purchase form
+  const [purchaseForm, setPurchaseForm] = useState<{
+    supplier_id: string;
+    items: { product_id: string; product_name: string; quantity: string; cost: string }[];
+    notes: string;
+    payment_status: PurchasePaymentStatus;
+  }>({ supplier_id: '', items: [], notes: '', payment_status: 'pending' });
+  const [showAddPurchaseItem, setShowAddPurchaseItem] = useState(false);
+  const [newPurchaseItem, setNewPurchaseItem] = useState({ product_id: '', quantity: '', cost: '' });
 
   // Forms
   const [customerForm, setCustomerForm] = useState({ name: '', email: '', phone: '', address: '' });
@@ -64,13 +84,16 @@ export default function More() {
 
   const fetchAllData = async () => {
     try {
-      const [settingsData, customersData, suppliersData, categoriesData, expCategoriesData, expensesData] = await Promise.all([
+      const [settingsData, customersData, suppliersData, categoriesData, expCategoriesData, expensesData, productsData, purchasesData, invoicesData] = await Promise.all([
         getSettings(),
         getCustomers(),
         getSuppliers(),
         getCategories(),
         getExpenseCategories(),
         getExpenses(),
+        getProducts({ active_only: true }),
+        getPurchases(),
+        getInvoices(),
       ]);
       setSettings(settingsData);
       setCustomers(customersData);
@@ -78,6 +101,9 @@ export default function More() {
       setCategories(categoriesData);
       setExpenseCategories(expCategoriesData);
       setExpenses(expensesData);
+      setProducts(productsData);
+      setPurchases(purchasesData);
+      setInvoices(invoicesData);
     } catch (error) {
       console.error('Error al cargar datos:', error);
     } finally {
@@ -103,7 +129,7 @@ export default function More() {
     }
     setSaving(true);
     try {
-      if (editingItem) {
+      if (editingItem?.id) {
         await updateCustomer(editingItem.id, customerForm);
       } else {
         await createCustomer(customerForm);
@@ -147,7 +173,7 @@ export default function More() {
     }
     setSaving(true);
     try {
-      if (editingItem) {
+      if (editingItem?.id) {
         await updateSupplier(editingItem.id, supplierForm);
       } else {
         await createSupplier(supplierForm);
@@ -191,7 +217,7 @@ export default function More() {
     }
     setSaving(true);
     try {
-      if (editingItem) {
+      if (editingItem?.id) {
         await updateCategory(editingItem.id, categoryForm);
       } else {
         await createCategory(categoryForm);
@@ -241,10 +267,10 @@ export default function More() {
         description: expenseForm.description,
         date: new Date().toISOString(),
       });
-      setActiveModal(null);
-      setExpenseForm({ category_id: '', amount: '', description: '' });
+      setExpenseForm({ category_id: expenseCategories[0]?.id || '', amount: '', description: '' });
       const updatedExpenses = await getExpenses();
       setExpenses(updatedExpenses);
+      Alert.alert('Éxito', 'Gasto registrado correctamente');
     } catch (error) {
       Alert.alert('Error', 'Error al guardar gasto');
     } finally {
@@ -265,6 +291,161 @@ export default function More() {
             setExpenses(updatedExpenses);
           } catch (error) {
             Alert.alert('Error', 'Error al eliminar gasto');
+          }
+        },
+      },
+    ]);
+  };
+
+  // Purchase handlers
+  const handleAddPurchaseItem = () => {
+    const product = products.find(p => p.id === newPurchaseItem.product_id);
+    if (!product || !newPurchaseItem.quantity || !newPurchaseItem.cost) {
+      Alert.alert('Error', 'Selecciona un producto y completa cantidad y costo');
+      return;
+    }
+    setPurchaseForm({
+      ...purchaseForm,
+      items: [
+        ...purchaseForm.items,
+        {
+          product_id: product.id,
+          product_name: product.name,
+          quantity: newPurchaseItem.quantity,
+          cost: newPurchaseItem.cost,
+        },
+      ],
+    });
+    setNewPurchaseItem({ product_id: '', quantity: '', cost: '' });
+    setShowAddPurchaseItem(false);
+  };
+
+  const handleRemovePurchaseItem = (index: number) => {
+    setPurchaseForm({
+      ...purchaseForm,
+      items: purchaseForm.items.filter((_, i) => i !== index),
+    });
+  };
+
+  const handleSavePurchase = async () => {
+    if (!purchaseForm.supplier_id || purchaseForm.items.length === 0) {
+      Alert.alert('Error', 'Selecciona un proveedor y agrega al menos un producto');
+      return;
+    }
+    setSaving(true);
+    try {
+      const items = purchaseForm.items.map(item => ({
+        product_id: item.product_id,
+        product_name: item.product_name,
+        quantity: parseInt(item.quantity),
+        cost: parseFloat(item.cost),
+        subtotal: parseInt(item.quantity) * parseFloat(item.cost),
+      }));
+      const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0);
+      
+      await createPurchase({
+        supplier_id: purchaseForm.supplier_id,
+        items,
+        subtotal,
+        tax_amount: 0,
+        total: subtotal,
+        payment_status: purchaseForm.payment_status,
+        notes: purchaseForm.notes,
+      });
+      
+      setPurchaseForm({ supplier_id: '', items: [], notes: '', payment_status: 'pending' });
+      const [updatedPurchases, updatedProducts] = await Promise.all([
+        getPurchases(),
+        getProducts({ active_only: true }),
+      ]);
+      setPurchases(updatedPurchases);
+      setProducts(updatedProducts);
+      Alert.alert('Éxito', 'Compra registrada y stock actualizado');
+    } catch (error) {
+      Alert.alert('Error', 'Error al guardar compra');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePayPurchase = (purchase: Purchase) => {
+    Alert.alert('Pagar Compra', `¿Marcar como pagada la compra ${purchase.purchase_number}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Efectivo',
+        onPress: async () => {
+          try {
+            await payPurchase(purchase.id, 'cash');
+            const updatedPurchases = await getPurchases();
+            setPurchases(updatedPurchases);
+            Alert.alert('Éxito', 'Compra marcada como pagada');
+          } catch (error) {
+            Alert.alert('Error', 'Error al procesar pago');
+          }
+        },
+      },
+      {
+        text: 'Tarjeta/Transfer',
+        onPress: async () => {
+          try {
+            await payPurchase(purchase.id, 'transfer');
+            const updatedPurchases = await getPurchases();
+            setPurchases(updatedPurchases);
+            Alert.alert('Éxito', 'Compra marcada como pagada');
+          } catch (error) {
+            Alert.alert('Error', 'Error al procesar pago');
+          }
+        },
+      },
+    ]);
+  };
+
+  // Invoice handlers
+  const handlePayInvoice = (invoice: Invoice) => {
+    Alert.alert('Pagar Factura', `¿Marcar como pagada la factura ${invoice.invoice_number}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Efectivo',
+        onPress: async () => {
+          try {
+            await payInvoice(invoice.id, 'cash');
+            const updatedInvoices = await getInvoices();
+            setInvoices(updatedInvoices);
+            Alert.alert('Éxito', 'Factura marcada como pagada');
+          } catch (error) {
+            Alert.alert('Error', 'Error al procesar pago');
+          }
+        },
+      },
+      {
+        text: 'Tarjeta',
+        onPress: async () => {
+          try {
+            await payInvoice(invoice.id, 'card');
+            const updatedInvoices = await getInvoices();
+            setInvoices(updatedInvoices);
+            Alert.alert('Éxito', 'Factura marcada como pagada');
+          } catch (error) {
+            Alert.alert('Error', 'Error al procesar pago');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleCancelInvoice = (invoice: Invoice) => {
+    Alert.alert('Cancelar Factura', `¿Cancelar la factura ${invoice.invoice_number}?`, [
+      { text: 'No', style: 'cancel' },
+      {
+        text: 'Sí, Cancelar',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await cancelInvoice(invoice.id);
+            const updatedInvoices = await getInvoices();
+            setInvoices(updatedInvoices);
+          } catch (error) {
+            Alert.alert('Error', 'Error al cancelar factura');
           }
         },
       },
@@ -294,32 +475,15 @@ export default function More() {
     }
   };
 
-  const openCustomersModal = () => {
-    setActiveModal('customers');
+  const openModal = (type: ModalType) => {
+    setActiveModal(type);
     setEditingItem(null);
-    setCustomerForm({ name: '', email: '', phone: '', address: '' });
-  };
-
-  const openSuppliersModal = () => {
-    setActiveModal('suppliers');
-    setEditingItem(null);
-    setSupplierForm({ name: '', email: '', phone: '', contact_person: '' });
-  };
-
-  const openCategoriesModal = () => {
-    setActiveModal('categories');
-    setEditingItem(null);
-    setCategoryForm({ name: '', description: '', color: '#3B82F6' });
-  };
-
-  const openExpensesModal = () => {
-    setActiveModal('expenses');
-    setExpenseForm({ category_id: expenseCategories[0]?.id || '', amount: '', description: '' });
-  };
-
-  const openSettingsModal = () => {
-    setActiveModal('settings');
-    setSettingsForm({
+    if (type === 'customers') setCustomerForm({ name: '', email: '', phone: '', address: '' });
+    if (type === 'suppliers') setSupplierForm({ name: '', email: '', phone: '', contact_person: '' });
+    if (type === 'categories') setCategoryForm({ name: '', description: '', color: '#3B82F6' });
+    if (type === 'expenses') setExpenseForm({ category_id: expenseCategories[0]?.id || '', amount: '', description: '' });
+    if (type === 'purchases') setPurchaseForm({ supplier_id: suppliers[0]?.id || '', items: [], notes: '', payment_status: 'pending' });
+    if (type === 'settings') setSettingsForm({
       business_name: settings?.business_name || '',
       tax_rate: settings?.tax_rate?.toString() || '0',
       currency: settings?.currency || 'USD',
@@ -329,12 +493,17 @@ export default function More() {
     });
   };
 
+  const pendingInvoices = invoices.filter(inv => inv.status === 'pending');
+  const pendingPurchases = purchases.filter(pur => pur.payment_status === 'pending');
+
   const menuItems = [
-    { id: 'customers', title: 'Clientes', subtitle: 'Gestionar base de datos de clientes', icon: 'people', color: '#3B82F6', count: customers.length, action: openCustomersModal },
-    { id: 'suppliers', title: 'Proveedores', subtitle: 'Gestionar base de datos de proveedores', icon: 'business', color: '#8B5CF6', count: suppliers.length, action: openSuppliersModal },
-    { id: 'categories', title: 'Categorías', subtitle: 'Gestionar categorías de productos', icon: 'grid', color: '#06B6D4', count: categories.length, action: openCategoriesModal },
-    { id: 'expenses', title: 'Gastos', subtitle: 'Registrar gastos del negocio', icon: 'receipt', color: '#EF4444', count: expenses.length, action: openExpensesModal },
-    { id: 'settings', title: 'Configuración', subtitle: 'Ajustes de la aplicación', icon: 'settings', color: '#64748B', action: openSettingsModal },
+    { id: 'customers', title: 'Clientes', subtitle: 'Gestionar base de datos de clientes', icon: 'people', color: '#3B82F6', count: customers.length, action: () => openModal('customers') },
+    { id: 'suppliers', title: 'Proveedores', subtitle: 'Gestionar base de datos de proveedores', icon: 'business', color: '#8B5CF6', count: suppliers.length, action: () => openModal('suppliers') },
+    { id: 'purchases', title: 'Compras', subtitle: 'Registrar compras a proveedores', icon: 'cart', color: '#10B981', count: pendingPurchases.length, isPending: pendingPurchases.length > 0, action: () => openModal('purchases') },
+    { id: 'invoices', title: 'Facturas Pendientes', subtitle: 'Gestionar facturas por cobrar', icon: 'document-text', color: '#F59E0B', count: pendingInvoices.length, isPending: pendingInvoices.length > 0, action: () => openModal('invoices') },
+    { id: 'categories', title: 'Categorías', subtitle: 'Gestionar categorías de productos', icon: 'grid', color: '#06B6D4', count: categories.length, action: () => openModal('categories') },
+    { id: 'expenses', title: 'Gastos', subtitle: 'Registrar gastos del negocio', icon: 'receipt', color: '#EF4444', count: expenses.length, action: () => openModal('expenses') },
+    { id: 'settings', title: 'Configuración', subtitle: 'Ajustes de la aplicación', icon: 'settings', color: '#64748B', action: () => openModal('settings') },
   ];
 
   if (loading) {
@@ -358,7 +527,6 @@ export default function More() {
           <Text style={styles.title}>Más</Text>
         </View>
 
-        {/* Business Card */}
         <View style={styles.businessCard}>
           <View style={styles.businessIconContainer}>
             <Ionicons name="storefront" size={32} color="#3B82F6" />
@@ -371,7 +539,6 @@ export default function More() {
           </View>
         </View>
 
-        {/* Quick Stats */}
         <View style={styles.quickStats}>
           <View style={styles.quickStatItem}>
             <Ionicons name="cube" size={20} color="#3B82F6" />
@@ -392,7 +559,6 @@ export default function More() {
           </View>
         </View>
 
-        {/* Menu Items */}
         <View style={styles.menuSection}>
           <Text style={styles.menuSectionTitle}>Gestión</Text>
           {menuItems.map((item) => (
@@ -410,8 +576,8 @@ export default function More() {
                 <Text style={styles.menuItemSubtitle}>{item.subtitle}</Text>
               </View>
               {item.count !== undefined && (
-                <View style={styles.menuItemBadge}>
-                  <Text style={styles.menuItemBadgeText}>{item.count}</Text>
+                <View style={[styles.menuItemBadge, item.isPending && { backgroundColor: '#F59E0B22' }]}>
+                  <Text style={[styles.menuItemBadgeText, item.isPending && { color: '#F59E0B' }]}>{item.count}</Text>
                 </View>
               )}
               <Ionicons name="chevron-forward" size={20} color="#64748B" />
@@ -421,7 +587,6 @@ export default function More() {
 
         <View style={styles.versionContainer}>
           <Text style={styles.versionText}>Gestor de Negocios v1.0.0</Text>
-          <Text style={styles.versionSubtext}>Creado con Expo</Text>
         </View>
       </ScrollView>
 
@@ -561,6 +726,264 @@ export default function More() {
             )}
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Purchases Modal */}
+      <Modal visible={activeModal === 'purchases'} animationType="slide" transparent>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Compras a Proveedores</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.formContainer}>
+              {/* Pending Purchases Section */}
+              {pendingPurchases.length > 0 && (
+                <>
+                  <Text style={styles.sectionTitle}>Compras Pendientes de Pago ({pendingPurchases.length})</Text>
+                  {pendingPurchases.map((purchase) => (
+                    <View key={purchase.id} style={styles.pendingPurchaseItem}>
+                      <View style={styles.pendingPurchaseHeader}>
+                        <Text style={styles.pendingPurchaseNumber}>{purchase.purchase_number}</Text>
+                        <View style={styles.pendingBadge}>
+                          <Text style={styles.pendingBadgeText}>Pendiente</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.pendingPurchaseSupplier}>{purchase.supplier_name}</Text>
+                      <Text style={styles.pendingPurchaseDate}>{formatDate(purchase.created_at)}</Text>
+                      <View style={styles.pendingPurchaseFooter}>
+                        <Text style={styles.pendingPurchaseTotal}>{formatCurrency(purchase.total)}</Text>
+                        <TouchableOpacity style={styles.payPurchaseBtn} onPress={() => handlePayPurchase(purchase)}>
+                          <Ionicons name="checkmark" size={16} color="#fff" />
+                          <Text style={styles.payPurchaseBtnText}>Pagar</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
+                  <View style={styles.sectionDivider} />
+                </>
+              )}
+
+              <Text style={styles.sectionTitle}>Nueva Compra</Text>
+              
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Proveedor *</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  {suppliers.map((sup) => (
+                    <TouchableOpacity
+                      key={sup.id}
+                      style={[styles.categoryChip, purchaseForm.supplier_id === sup.id && styles.categoryChipActive]}
+                      onPress={() => setPurchaseForm({ ...purchaseForm, supplier_id: sup.id })}
+                    >
+                      <Text style={[styles.categoryChipText, purchaseForm.supplier_id === sup.id && styles.categoryChipTextActive]}>{sup.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+
+              <View style={styles.formGroup}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.formLabel}>Productos</Text>
+                  <TouchableOpacity style={styles.smallAddBtn} onPress={() => setShowAddPurchaseItem(true)}>
+                    <Ionicons name="add" size={16} color="#fff" />
+                    <Text style={styles.smallAddBtnText}>Agregar</Text>
+                  </TouchableOpacity>
+                </View>
+                {purchaseForm.items.length === 0 ? (
+                  <Text style={styles.emptyItemsText}>No hay productos agregados</Text>
+                ) : (
+                  purchaseForm.items.map((item, index) => (
+                    <View key={index} style={styles.purchaseItem}>
+                      <View style={styles.purchaseItemInfo}>
+                        <Text style={styles.purchaseItemName}>{item.product_name}</Text>
+                        <Text style={styles.purchaseItemDetails}>
+                          {item.quantity} x {formatCurrency(parseFloat(item.cost))} = {formatCurrency(parseInt(item.quantity) * parseFloat(item.cost))}
+                        </Text>
+                      </View>
+                      <TouchableOpacity onPress={() => handleRemovePurchaseItem(index)}>
+                        <Ionicons name="close-circle" size={24} color="#EF4444" />
+                      </TouchableOpacity>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              {purchaseForm.items.length > 0 && (
+                <View style={styles.purchaseTotal}>
+                  <Text style={styles.purchaseTotalLabel}>Total:</Text>
+                  <Text style={styles.purchaseTotalValue}>
+                    {formatCurrency(purchaseForm.items.reduce((sum, item) => sum + parseInt(item.quantity) * parseFloat(item.cost), 0))}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Estado de Pago</Text>
+                <View style={styles.paymentStatusSelector}>
+                  <TouchableOpacity
+                    style={[styles.paymentStatusOption, purchaseForm.payment_status === 'pending' && styles.paymentStatusOptionPending]}
+                    onPress={() => setPurchaseForm({ ...purchaseForm, payment_status: 'pending' })}
+                  >
+                    <Ionicons name="time-outline" size={18} color={purchaseForm.payment_status === 'pending' ? '#F59E0B' : '#64748B'} />
+                    <Text style={[styles.paymentStatusText, purchaseForm.payment_status === 'pending' && { color: '#F59E0B' }]}>Pendiente</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.paymentStatusOption, purchaseForm.payment_status === 'paid' && styles.paymentStatusOptionPaid]}
+                    onPress={() => setPurchaseForm({ ...purchaseForm, payment_status: 'paid' })}
+                  >
+                    <Ionicons name="checkmark-circle-outline" size={18} color={purchaseForm.payment_status === 'paid' ? '#10B981' : '#64748B'} />
+                    <Text style={[styles.paymentStatusText, purchaseForm.payment_status === 'paid' && { color: '#10B981' }]}>Pagado</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Notas</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="Notas opcionales"
+                  placeholderTextColor="#64748B"
+                  value={purchaseForm.notes}
+                  onChangeText={(t) => setPurchaseForm({ ...purchaseForm, notes: t })}
+                />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.saveBtn, { marginBottom: 20 }, (purchaseForm.items.length === 0 || !purchaseForm.supplier_id) && styles.disabledBtn]}
+                onPress={handleSavePurchase}
+                disabled={saving || purchaseForm.items.length === 0 || !purchaseForm.supplier_id}
+              >
+                {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.saveBtnText}>Registrar Compra</Text>}
+              </TouchableOpacity>
+
+              <Text style={styles.sectionTitle}>Historial de Compras</Text>
+              {purchases.slice(0, 10).map((purchase) => (
+                <View key={purchase.id} style={styles.historyItem}>
+                  <View style={styles.historyItemHeader}>
+                    <Text style={styles.historyItemNumber}>{purchase.purchase_number}</Text>
+                    <View style={[styles.historyStatusBadge, purchase.payment_status === 'paid' ? styles.paidBadge : styles.pendingHistoryBadge]}>
+                      <Text style={[styles.historyStatusText, purchase.payment_status === 'paid' ? styles.paidText : styles.pendingText]}>
+                        {purchase.payment_status === 'paid' ? 'Pagado' : 'Pendiente'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.historyItemSupplier}>{purchase.supplier_name}</Text>
+                  <View style={styles.historyItemFooter}>
+                    <Text style={styles.historyItemDate}>{formatDate(purchase.created_at)}</Text>
+                    <Text style={styles.historyItemTotal}>{formatCurrency(purchase.total)}</Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Add Purchase Item Modal */}
+      <Modal visible={showAddPurchaseItem} animationType="fade" transparent>
+        <View style={styles.smallModalOverlay}>
+          <View style={styles.smallModalContent}>
+            <Text style={styles.smallModalTitle}>Agregar Producto</Text>
+            <View style={styles.formGroup}>
+              <Text style={styles.formLabel}>Producto</Text>
+              <ScrollView style={{ maxHeight: 150 }}>
+                {products.map((prod) => (
+                  <TouchableOpacity
+                    key={prod.id}
+                    style={[styles.productSelectItem, newPurchaseItem.product_id === prod.id && styles.productSelectItemActive]}
+                    onPress={() => setNewPurchaseItem({ ...newPurchaseItem, product_id: prod.id, cost: prod.cost.toString() })}
+                  >
+                    <Text style={styles.productSelectName}>{prod.name}</Text>
+                    <Text style={styles.productSelectSku}>{prod.sku}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+            <View style={styles.formRow}>
+              <View style={[styles.formGroup, { flex: 1 }]}>
+                <Text style={styles.formLabel}>Cantidad</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="0"
+                  placeholderTextColor="#64748B"
+                  value={newPurchaseItem.quantity}
+                  onChangeText={(t) => setNewPurchaseItem({ ...newPurchaseItem, quantity: t })}
+                  keyboardType="number-pad"
+                />
+              </View>
+              <View style={[styles.formGroup, { flex: 1, marginLeft: 12 }]}>
+                <Text style={styles.formLabel}>Costo Unitario</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="0.00"
+                  placeholderTextColor="#64748B"
+                  value={newPurchaseItem.cost}
+                  onChangeText={(t) => setNewPurchaseItem({ ...newPurchaseItem, cost: t })}
+                  keyboardType="decimal-pad"
+                />
+              </View>
+            </View>
+            <View style={styles.formActions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowAddPurchaseItem(false)}>
+                <Text style={styles.cancelBtnText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleAddPurchaseItem}>
+                <Text style={styles.saveBtnText}>Agregar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Invoices Modal */}
+      <Modal visible={activeModal === 'invoices'} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Facturas Pendientes</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+            <FlatList
+              data={pendingInvoices}
+              keyExtractor={(item) => item.id}
+              style={styles.listContainer}
+              renderItem={({ item }) => (
+                <View style={styles.invoiceItem}>
+                  <View style={styles.invoiceHeader}>
+                    <Text style={styles.invoiceNumber}>{item.invoice_number}</Text>
+                    <View style={styles.invoiceStatusBadge}>
+                      <Text style={styles.invoiceStatusText}>Pendiente</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.invoiceCustomer}>{item.customer_name || 'Cliente General'}</Text>
+                  <Text style={styles.invoiceDate}>{formatDateTime(item.created_at)}</Text>
+                  <View style={styles.invoiceFooter}>
+                    <Text style={styles.invoiceTotal}>{formatCurrency(item.total)}</Text>
+                    <View style={styles.invoiceActions}>
+                      <TouchableOpacity style={styles.payBtn} onPress={() => handlePayInvoice(item)}>
+                        <Ionicons name="checkmark" size={16} color="#fff" />
+                        <Text style={styles.payBtnText}>Cobrar</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.cancelInvoiceBtn} onPress={() => handleCancelInvoice(item)}>
+                        <Ionicons name="close" size={16} color="#EF4444" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              )}
+              ListEmptyComponent={
+                <View style={styles.emptyInvoices}>
+                  <Ionicons name="checkmark-circle" size={64} color="#10B981" />
+                  <Text style={styles.emptyInvoicesText}>No hay facturas pendientes</Text>
+                </View>
+              }
+            />
+          </View>
+        </View>
       </Modal>
 
       {/* Categories Modal */}
@@ -762,7 +1185,6 @@ const styles = StyleSheet.create({
   menuItemBadgeText: { color: '#3B82F6', fontSize: 12, fontWeight: '600' },
   versionContainer: { alignItems: 'center', paddingVertical: 32 },
   versionText: { fontSize: 14, color: '#64748B' },
-  versionSubtext: { fontSize: 12, color: '#475569', marginTop: 4 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
   modalContent: { backgroundColor: '#1E293B', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '85%' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: '#334155' },
@@ -782,10 +1204,12 @@ const styles = StyleSheet.create({
   formLabel: { fontSize: 14, color: '#94A3B8', marginBottom: 8 },
   formInput: { backgroundColor: '#0F172A', borderRadius: 12, padding: 14, color: '#fff', fontSize: 16, borderWidth: 1, borderColor: '#334155' },
   formActions: { flexDirection: 'row', gap: 12, marginTop: 8 },
+  formRow: { flexDirection: 'row' },
   cancelBtn: { flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: '#334155', alignItems: 'center' },
   cancelBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
   saveBtn: { flex: 2, paddingVertical: 14, borderRadius: 12, backgroundColor: '#10B981', alignItems: 'center' },
   saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  disabledBtn: { opacity: 0.5 },
   colorPicker: { flexDirection: 'row', gap: 12 },
   colorOption: { width: 40, height: 40, borderRadius: 20, borderWidth: 3, borderColor: 'transparent' },
   colorOptionSelected: { borderColor: '#fff' },
@@ -804,4 +1228,70 @@ const styles = StyleSheet.create({
   currencyOptionActive: { backgroundColor: '#3B82F6', borderColor: '#3B82F6' },
   currencyText: { color: '#94A3B8', fontSize: 16, fontWeight: '600' },
   currencyTextActive: { color: '#fff' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  smallAddBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#3B82F6', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  smallAddBtnText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  emptyItemsText: { color: '#64748B', fontSize: 14, textAlign: 'center', paddingVertical: 20 },
+  purchaseItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0F172A', padding: 12, borderRadius: 10, marginBottom: 8 },
+  purchaseItemInfo: { flex: 1 },
+  purchaseItemName: { fontSize: 14, fontWeight: '500', color: '#fff' },
+  purchaseItemDetails: { fontSize: 12, color: '#64748B', marginTop: 2 },
+  purchaseTotal: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#10B98122', padding: 14, borderRadius: 12, marginBottom: 16 },
+  purchaseTotalLabel: { fontSize: 16, fontWeight: '600', color: '#10B981' },
+  purchaseTotalValue: { fontSize: 20, fontWeight: '700', color: '#10B981' },
+  historyItem: { backgroundColor: '#0F172A', padding: 14, borderRadius: 12, marginBottom: 8 },
+  historyItemHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  historyItemNumber: { fontSize: 14, fontWeight: '600', color: '#3B82F6' },
+  historyItemDate: { fontSize: 12, color: '#64748B' },
+  historyItemSupplier: { fontSize: 14, color: '#fff' },
+  historyItemTotal: { fontSize: 16, fontWeight: '600', color: '#10B981', marginTop: 4 },
+  smallModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  smallModalContent: { backgroundColor: '#1E293B', borderRadius: 16, padding: 20, width: '100%', maxHeight: '80%' },
+  smallModalTitle: { fontSize: 18, fontWeight: '700', color: '#fff', marginBottom: 16, textAlign: 'center' },
+  productSelectItem: { backgroundColor: '#0F172A', padding: 12, borderRadius: 10, marginBottom: 6, borderWidth: 1, borderColor: '#334155' },
+  productSelectItemActive: { borderColor: '#3B82F6', backgroundColor: '#3B82F622' },
+  productSelectName: { fontSize: 14, fontWeight: '500', color: '#fff' },
+  productSelectSku: { fontSize: 12, color: '#64748B' },
+  invoiceItem: { backgroundColor: '#0F172A', padding: 14, borderRadius: 12, marginBottom: 8 },
+  invoiceHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  invoiceNumber: { fontSize: 16, fontWeight: '600', color: '#3B82F6' },
+  invoiceStatusBadge: { backgroundColor: '#F59E0B22', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  invoiceStatusText: { color: '#F59E0B', fontSize: 12, fontWeight: '600' },
+  invoiceCustomer: { fontSize: 14, color: '#fff', marginBottom: 2 },
+  invoiceDate: { fontSize: 12, color: '#64748B' },
+  invoiceFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#334155' },
+  invoiceTotal: { fontSize: 20, fontWeight: '700', color: '#10B981' },
+  invoiceActions: { flexDirection: 'row', gap: 8 },
+  payBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#10B981', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  payBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  cancelInvoiceBtn: { width: 36, height: 36, borderRadius: 8, backgroundColor: '#EF444422', justifyContent: 'center', alignItems: 'center' },
+  emptyInvoices: { alignItems: 'center', paddingVertical: 60 },
+  emptyInvoicesText: { fontSize: 16, color: '#10B981', marginTop: 16 },
+  // Payment Status Selector
+  paymentStatusSelector: { flexDirection: 'row', gap: 12 },
+  paymentStatusOption: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: 12, backgroundColor: '#0F172A', borderWidth: 1, borderColor: '#334155' },
+  paymentStatusOptionPending: { backgroundColor: '#F59E0B22', borderColor: '#F59E0B' },
+  paymentStatusOptionPaid: { backgroundColor: '#10B98122', borderColor: '#10B981' },
+  paymentStatusText: { color: '#94A3B8', fontSize: 14, fontWeight: '500' },
+  // Pending Purchases
+  pendingPurchaseItem: { backgroundColor: '#0F172A', padding: 14, borderRadius: 12, marginBottom: 8, borderLeftWidth: 4, borderLeftColor: '#F59E0B' },
+  pendingPurchaseHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  pendingPurchaseNumber: { fontSize: 15, fontWeight: '600', color: '#3B82F6' },
+  pendingBadge: { backgroundColor: '#F59E0B22', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  pendingBadgeText: { color: '#F59E0B', fontSize: 11, fontWeight: '600' },
+  pendingPurchaseSupplier: { fontSize: 14, color: '#fff', marginBottom: 2 },
+  pendingPurchaseDate: { fontSize: 12, color: '#64748B' },
+  pendingPurchaseFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#334155' },
+  pendingPurchaseTotal: { fontSize: 18, fontWeight: '700', color: '#F59E0B' },
+  payPurchaseBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#10B981', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
+  payPurchaseBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  sectionDivider: { height: 1, backgroundColor: '#334155', marginVertical: 20 },
+  // History status badges
+  historyStatusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  paidBadge: { backgroundColor: '#10B98122' },
+  pendingHistoryBadge: { backgroundColor: '#F59E0B22' },
+  historyStatusText: { fontSize: 11, fontWeight: '600' },
+  paidText: { color: '#10B981' },
+  pendingText: { color: '#F59E0B' },
+  historyItemFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
 });

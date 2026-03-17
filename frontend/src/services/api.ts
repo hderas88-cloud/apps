@@ -17,6 +17,7 @@ import {
   PaymentMethod,
   InvoiceStatus,
   PurchaseItem,
+  PurchasePaymentStatus,
 } from '../types';
 
 const API_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
@@ -101,16 +102,22 @@ export const payInvoice = (id: string, payment_method: PaymentMethod) =>
 export const cancelInvoice = (id: string) => api.delete(`/invoices/${id}`);
 
 // Purchases
-export const getPurchases = (supplier_id?: string) =>
-  api.get<Purchase[]>('/purchases', { params: { supplier_id } }).then(res => res.data);
+export const getPurchases = (params?: { supplier_id?: string; payment_status?: PurchasePaymentStatus }) =>
+  api.get<Purchase[]>('/purchases', { params }).then(res => res.data);
+export const getPurchase = (id: string) => api.get<Purchase>(`/purchases/${id}`).then(res => res.data);
 export const createPurchase = (data: {
   supplier_id: string;
   items: PurchaseItem[];
   subtotal: number;
   tax_amount: number;
   total: number;
+  payment_status?: PurchasePaymentStatus;
+  payment_method?: PaymentMethod;
   notes?: string;
 }) => api.post<Purchase>('/purchases', data).then(res => res.data);
+export const payPurchase = (id: string, payment_method: PaymentMethod) =>
+  api.put(`/purchases/${id}/pay`, null, { params: { payment_method } });
+export const deletePurchase = (id: string) => api.delete(`/purchases/${id}`);
 
 // Expense Categories
 export const getExpenseCategories = () => api.get<ExpenseCategory[]>('/expense-categories').then(res => res.data);

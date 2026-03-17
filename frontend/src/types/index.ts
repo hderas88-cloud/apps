@@ -1,5 +1,6 @@
 export type PaymentMethod = 'cash' | 'card' | 'transfer';
 export type InvoiceStatus = 'pending' | 'paid' | 'cancelled' | 'partial';
+export type PurchasePaymentStatus = 'pending' | 'paid' | 'partial';
 export type MovementType = 'in' | 'out' | 'adjustment' | 'sale' | 'purchase';
 
 export interface Category {
@@ -113,8 +114,11 @@ export interface Purchase {
   subtotal: number;
   tax_amount: number;
   total: number;
+  payment_status: PurchasePaymentStatus;
+  payment_method?: PaymentMethod;
   notes?: string;
   created_at: string;
+  paid_at?: string;
 }
 
 export interface ExpenseCategory {

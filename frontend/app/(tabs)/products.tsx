@@ -13,9 +13,11 @@ import {
   RefreshControl,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import {
   getProducts,
   getCategories,
@@ -48,6 +50,7 @@ export default function Products() {
     min_stock: '5',
     barcode: '',
     description: '',
+    image: '' as string | null,
   });
 
   const fetchData = async () => {
@@ -83,6 +86,59 @@ export default function Products() {
     return matchesSearch && matchesCategory;
   });
 
+  const pickImage = async () => {
+    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    
+    if (permissionResult.granted === false) {
+      Alert.alert('Permiso requerido', 'Se necesita permiso para acceder a la galería');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+      base64: true,
+    });
+
+    if (!result.canceled && result.assets[0].base64) {
+      setFormData({ ...formData, image: `data:image/jpeg;base64,${result.assets[0].base64}` });
+    }
+  };
+
+  const takePhoto = async () => {
+    const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+    
+    if (permissionResult.granted === false) {
+      Alert.alert('Permiso requerido', 'Se necesita permiso para acceder a la cámara');
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+      base64: true,
+    });
+
+    if (!result.canceled && result.assets[0].base64) {
+      setFormData({ ...formData, image: `data:image/jpeg;base64,${result.assets[0].base64}` });
+    }
+  };
+
+  const showImageOptions = () => {
+    Alert.alert(
+      'Agregar Imagen',
+      'Selecciona una opción',
+      [
+        { text: 'Tomar Foto', onPress: takePhoto },
+        { text: 'Elegir de Galería', onPress: pickImage },
+        { text: 'Cancelar', style: 'cancel' },
+      ]
+    );
+  };
+
   const openAddModal = () => {
     setEditingProduct(null);
     setFormData({
@@ -95,6 +151,7 @@ export default function Products() {
       min_stock: '5',
       barcode: '',
       description: '',
+      image: null,
     });
     setShowModal(true);
   };
@@ -111,6 +168,7 @@ export default function Products() {
       min_stock: product.min_stock.toString(),
       barcode: product.barcode || '',
       description: product.description || '',
+      image: product.image || null,
     });
     setShowModal(true);
   };
@@ -133,6 +191,7 @@ export default function Products() {
         min_stock: parseInt(formData.min_stock) || 5,
         barcode: formData.barcode || undefined,
         description: formData.description || undefined,
+        image: formData.image || undefined,
         is_active: true,
       };
 
@@ -191,9 +250,13 @@ export default function Products() {
       activeOpacity={0.7}
     >
       <View style={styles.productHeader}>
-        <View style={styles.productImagePlaceholder}>
-          <Ionicons name="cube-outline" size={28} color="#64748B" />
-        </View>
+        {product.image ? (
+          <Image source={{ uri: product.image }} style={styles.productImage} />
+        ) : (
+          <View style={styles.productImagePlaceholder}>
+            <Ionicons name="cube-outline" size={28} color="#64748B" />
+          </View>
+        )}
         <View style={styles.productInfo}>
           <Text style={styles.productName} numberOfLines={1}>
             {product.name}
@@ -376,6 +439,30 @@ export default function Products() {
             </View>
 
             <ScrollView style={styles.formContainer} showsVerticalScrollIndicator={false}>
+              {/* Image Picker */}
+              <View style={styles.imageSection}>
+                <Text style={styles.formLabel}>Imagen del Producto</Text>
+                <TouchableOpacity style={styles.imagePickerBtn} onPress={showImageOptions}>
+                  {formData.image ? (
+                    <Image source={{ uri: formData.image }} style={styles.previewImage} />
+                  ) : (
+                    <View style={styles.imagePickerPlaceholder}>
+                      <Ionicons name="camera" size={32} color="#64748B" />
+                      <Text style={styles.imagePickerText}>Agregar Imagen</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+                {formData.image && (
+                  <TouchableOpacity 
+                    style={styles.removeImageBtn}
+                    onPress={() => setFormData({ ...formData, image: null })}
+                  >
+                    <Ionicons name="trash" size={16} color="#EF4444" />
+                    <Text style={styles.removeImageText}>Eliminar imagen</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>Nombre del Producto *</Text>
                 <TextInput
@@ -534,307 +621,69 @@ export default function Products() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0F172A',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#fff',
-  },
-  addBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#10B981',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1E293B',
-    marginHorizontal: 16,
-    marginBottom: 12,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-  },
-  searchIcon: {
-    marginRight: 8,
-  },
-  searchInput: {
-    flex: 1,
-    height: 48,
-    color: '#fff',
-    fontSize: 16,
-  },
-  filtersContainer: {
-    marginBottom: 12,
-  },
-  filtersContent: {
-    paddingHorizontal: 16,
-  },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#1E293B',
-    marginRight: 8,
-  },
-  filterChipActive: {
-    backgroundColor: '#3B82F6',
-  },
-  filterChipWarning: {
-    backgroundColor: '#F59E0B22',
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-  },
-  filterChipText: {
-    color: '#94A3B8',
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  filterChipTextActive: {
-    color: '#fff',
-  },
-  categoryDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  listContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-  },
-  productCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderLeftWidth: 4,
-  },
-  productHeader: {
-    flexDirection: 'row',
-    marginBottom: 12,
-  },
-  productImagePlaceholder: {
-    width: 56,
-    height: 56,
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  productInfo: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  productName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#fff',
-    marginBottom: 2,
-  },
-  productSku: {
-    fontSize: 13,
-    color: '#64748B',
-    marginBottom: 6,
-  },
-  categoryBadge: {
-    backgroundColor: '#0F172A',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    alignSelf: 'flex-start',
-  },
-  categoryBadgeText: {
-    fontSize: 11,
-    color: '#94A3B8',
-  },
-  productDetails: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: '#334155',
-    paddingTop: 12,
-  },
-  detailItem: {
-    alignItems: 'center',
-  },
-  detailLabel: {
-    fontSize: 11,
-    color: '#64748B',
-    marginBottom: 4,
-  },
-  detailValue: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  lowStockText: {
-    color: '#F59E0B',
-  },
-  productActions: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-    flexDirection: 'row',
-    gap: 8,
-  },
-  actionBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#0F172A',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 80,
-  },
-  emptyText: {
-    color: '#64748B',
-    fontSize: 16,
-    marginTop: 16,
-    marginBottom: 20,
-  },
-  emptyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#10B981',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  emptyBtnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: '#1E293B',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    maxHeight: '90%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: '#334155',
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#fff',
-  },
-  formContainer: {
-    padding: 20,
-  },
-  formGroup: {
-    marginBottom: 16,
-  },
-  formRow: {
-    flexDirection: 'row',
-  },
-  formLabel: {
-    fontSize: 14,
-    color: '#94A3B8',
-    marginBottom: 8,
-  },
-  formInput: {
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
-    padding: 14,
-    color: '#fff',
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  formTextarea: {
-    height: 80,
-    textAlignVertical: 'top',
-  },
-  categorySelector: {
-    flexDirection: 'row',
-  },
-  categorySelectorItem: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#0F172A',
-    marginRight: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  categorySelectorItemActive: {
-    backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
-  },
-  categorySelectorText: {
-    color: '#94A3B8',
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  modalActions: {
-    flexDirection: 'row',
-    padding: 20,
-    gap: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#334155',
-  },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 12,
-    backgroundColor: '#334155',
-    alignItems: 'center',
-  },
-  cancelBtnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  saveBtn: {
-    flex: 2,
-    paddingVertical: 14,
-    borderRadius: 12,
-    backgroundColor: '#10B981',
-    alignItems: 'center',
-  },
-  savingBtn: {
-    opacity: 0.7,
-  },
-  saveBtnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  container: { flex: 1, backgroundColor: '#0F172A' },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
+  title: { fontSize: 24, fontWeight: '700', color: '#fff' },
+  addBtn: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#10B981', justifyContent: 'center', alignItems: 'center' },
+  searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E293B', marginHorizontal: 16, marginBottom: 12, borderRadius: 12, paddingHorizontal: 12 },
+  searchIcon: { marginRight: 8 },
+  searchInput: { flex: 1, height: 48, color: '#fff', fontSize: 16 },
+  filtersContainer: { marginBottom: 12 },
+  filtersContent: { paddingHorizontal: 16 },
+  filterChip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: '#1E293B', marginRight: 8 },
+  filterChipActive: { backgroundColor: '#3B82F6' },
+  filterChipWarning: { backgroundColor: '#F59E0B22', borderWidth: 1, borderColor: '#F59E0B' },
+  filterChipText: { color: '#94A3B8', fontSize: 13, fontWeight: '500' },
+  filterChipTextActive: { color: '#fff' },
+  categoryDot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
+  listContainer: { paddingHorizontal: 16, paddingBottom: 20 },
+  productCard: { backgroundColor: '#1E293B', borderRadius: 16, padding: 16, marginBottom: 12, borderLeftWidth: 4 },
+  productHeader: { flexDirection: 'row', marginBottom: 12 },
+  productImage: { width: 56, height: 56, borderRadius: 12 },
+  productImagePlaceholder: { width: 56, height: 56, backgroundColor: '#0F172A', borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  productInfo: { flex: 1, marginLeft: 12 },
+  productName: { fontSize: 16, fontWeight: '600', color: '#fff', marginBottom: 2 },
+  productSku: { fontSize: 13, color: '#64748B', marginBottom: 6 },
+  categoryBadge: { backgroundColor: '#0F172A', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, alignSelf: 'flex-start' },
+  categoryBadgeText: { fontSize: 11, color: '#94A3B8' },
+  productDetails: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#334155', paddingTop: 12 },
+  detailItem: { alignItems: 'center' },
+  detailLabel: { fontSize: 11, color: '#64748B', marginBottom: 4 },
+  detailValue: { fontSize: 15, fontWeight: '600', color: '#fff' },
+  lowStockText: { color: '#F59E0B' },
+  productActions: { position: 'absolute', top: 16, right: 16, flexDirection: 'row', gap: 8 },
+  actionBtn: { width: 32, height: 32, borderRadius: 8, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center' },
+  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 80 },
+  emptyText: { color: '#64748B', fontSize: 16, marginTop: 16, marginBottom: 20 },
+  emptyBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#10B981', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 },
+  emptyBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
+  modalContent: { backgroundColor: '#1E293B', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '90%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: '#334155' },
+  modalTitle: { fontSize: 20, fontWeight: '700', color: '#fff' },
+  formContainer: { padding: 20 },
+  formGroup: { marginBottom: 16 },
+  formRow: { flexDirection: 'row' },
+  formLabel: { fontSize: 14, color: '#94A3B8', marginBottom: 8 },
+  formInput: { backgroundColor: '#0F172A', borderRadius: 12, padding: 14, color: '#fff', fontSize: 16, borderWidth: 1, borderColor: '#334155' },
+  formTextarea: { height: 80, textAlignVertical: 'top' },
+  categorySelector: { flexDirection: 'row' },
+  categorySelectorItem: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: '#0F172A', marginRight: 8, borderWidth: 1, borderColor: '#334155' },
+  categorySelectorItemActive: { backgroundColor: '#3B82F6', borderColor: '#3B82F6' },
+  categorySelectorText: { color: '#94A3B8', fontSize: 13, fontWeight: '500' },
+  modalActions: { flexDirection: 'row', padding: 20, gap: 12, borderTopWidth: 1, borderTopColor: '#334155' },
+  cancelBtn: { flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: '#334155', alignItems: 'center' },
+  cancelBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  saveBtn: { flex: 2, paddingVertical: 14, borderRadius: 12, backgroundColor: '#10B981', alignItems: 'center' },
+  savingBtn: { opacity: 0.7 },
+  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  // Image picker styles
+  imageSection: { marginBottom: 20, alignItems: 'center' },
+  imagePickerBtn: { width: 150, height: 150, borderRadius: 16, overflow: 'hidden', backgroundColor: '#0F172A', borderWidth: 2, borderColor: '#334155', borderStyle: 'dashed' },
+  imagePickerPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  imagePickerText: { color: '#64748B', fontSize: 14, marginTop: 8 },
+  previewImage: { width: '100%', height: '100%' },
+  removeImageBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#EF444422', borderRadius: 8 },
+  removeImageText: { color: '#EF4444', fontSize: 14 },
 });
