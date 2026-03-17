@@ -56,11 +56,21 @@ import {
 } from '../../src/services/api';
 import { Settings, Customer, Supplier, Category, ExpenseCategory, Expense, Product, Purchase, Invoice, PaymentMethod, PurchasePaymentStatus, Sale } from '../../src/types';
 import { formatCurrency, formatDate, formatDateTime } from '../../src/utils/formatters';
-import { useAuth } from '../../src/context/AuthContext';
+import { useAuth, UserRole } from '../../src/context/AuthContext';
+import api from '../../src/services/api';
 
-type ModalType = 'customers' | 'suppliers' | 'categories' | 'expenses' | 'settings' | 'purchases' | 'invoices' | null;
+type ModalType = 'customers' | 'suppliers' | 'categories' | 'expenses' | 'settings' | 'purchases' | 'invoices' | 'users' | 'expense-categories' | null;
+
+interface AppUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  is_active: boolean;
+}
 
 export default function More() {
+  const { user, logout, hasPermission } = useAuth();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -70,6 +80,7 @@ export default function More() {
   const [products, setProducts] = useState<Product[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeModal, setActiveModal] = useState<ModalType>(null);
@@ -126,6 +137,16 @@ export default function More() {
       setProducts(productsData);
       setPurchases(purchasesData);
       setInvoices(invoicesData);
+      
+      // Load users only for admin
+      if (user?.role === 'admin') {
+        try {
+          const usersData = await api.get('/users');
+          setUsers(usersData.data);
+        } catch (e) {
+          console.log('Error loading users:', e);
+        }
+      }
     } catch (error) {
       console.error('Error al cargar datos:', error);
     } finally {
@@ -137,11 +158,65 @@ export default function More() {
     setRefreshing(true);
     await fetchAllData();
     setRefreshing(false);
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     fetchAllData();
-  }, []);
+  }, [user]);
+
+  // User handlers (admin only)
+  const handleUpdateUserRole = async (userId: string, newRole: UserRole) => {
+    if (user?.role !== 'admin') return;
+    
+    Alert.alert(
+      'Cambiar Rol',
+      `¿Cambiar el rol del usuario a ${newRole === 'admin' ? 'Administrador' : newRole === 'vendedor' ? 'Vendedor' : 'Cajero'}?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Confirmar',
+          onPress: async () => {
+            try {
+              await api.put(`/users/${userId}`, null, { params: { role: newRole } });
+              const usersData = await api.get('/users');
+              setUsers(usersData.data);
+              Alert.alert('Éxito', 'Rol actualizado');
+            } catch (error) {
+              Alert.alert('Error', 'Error al actualizar rol');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleToggleUserActive = async (userId: string, currentActive: boolean) => {
+    if (user?.role !== 'admin') return;
+    if (userId === user.id) {
+      Alert.alert('Error', 'No puedes desactivar tu propia cuenta');
+      return;
+    }
+    
+    try {
+      await api.put(`/users/${userId}`, null, { params: { is_active: !currentActive } });
+      const usersData = await api.get('/users');
+      setUsers(usersData.data);
+      Alert.alert('Éxito', currentActive ? 'Usuario desactivado' : 'Usuario activado');
+    } catch (error) {
+      Alert.alert('Error', 'Error al actualizar usuario');
+    }
+  };
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Cerrar Sesión',
+      '¿Estás seguro que deseas cerrar sesión?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Cerrar Sesión', style: 'destructive', onPress: logout }
+      ]
+    );
+  };
 
   // Customer handlers
   const handleSaveCustomer = async () => {
@@ -547,14 +622,19 @@ export default function More() {
   const pendingPurchases = purchases.filter(pur => pur.payment_status === 'pending');
 
   const menuItems = [
-    { id: 'customers', title: 'Clientes', subtitle: 'Gestionar base de datos de clientes', icon: 'people', color: '#3B82F6', count: customers.length, action: () => openModal('customers') },
-    { id: 'suppliers', title: 'Proveedores', subtitle: 'Gestionar base de datos de proveedores', icon: 'business', color: '#8B5CF6', count: suppliers.length, action: () => openModal('suppliers') },
-    { id: 'purchases', title: 'Compras', subtitle: 'Registrar compras a proveedores', icon: 'cart', color: '#10B981', count: pendingPurchases.length, isPending: pendingPurchases.length > 0, action: () => openModal('purchases') },
-    { id: 'invoices', title: 'Facturas Pendientes', subtitle: 'Gestionar facturas por cobrar', icon: 'document-text', color: '#F59E0B', count: pendingInvoices.length, isPending: pendingInvoices.length > 0, action: () => openModal('invoices') },
-    { id: 'categories', title: 'Categorías', subtitle: 'Gestionar categorías de productos', icon: 'grid', color: '#06B6D4', count: categories.length, action: () => openModal('categories') },
-    { id: 'expenses', title: 'Gastos', subtitle: 'Registrar gastos del negocio', icon: 'receipt', color: '#EF4444', count: expenses.length, action: () => openModal('expenses') },
-    { id: 'settings', title: 'Configuración', subtitle: 'Ajustes de la aplicación', icon: 'settings', color: '#64748B', action: () => openModal('settings') },
+    { id: 'customers', title: 'Clientes', subtitle: 'Gestionar base de datos de clientes', icon: 'people', color: '#3B82F6', count: customers.length, action: () => openModal('customers'), permission: 'customers' },
+    { id: 'suppliers', title: 'Proveedores', subtitle: 'Gestionar base de datos de proveedores', icon: 'business', color: '#8B5CF6', count: suppliers.length, action: () => openModal('suppliers'), permission: 'suppliers' },
+    { id: 'purchases', title: 'Compras', subtitle: 'Registrar compras a proveedores', icon: 'cart', color: '#10B981', count: pendingPurchases.length, isPending: pendingPurchases.length > 0, action: () => openModal('purchases'), permission: 'purchases' },
+    { id: 'invoices', title: 'Facturas Pendientes', subtitle: 'Gestionar facturas por cobrar', icon: 'document-text', color: '#F59E0B', count: pendingInvoices.length, isPending: pendingInvoices.length > 0, action: () => openModal('invoices'), permission: 'customers' },
+    { id: 'categories', title: 'Categorías', subtitle: 'Gestionar categorías de productos', icon: 'grid', color: '#06B6D4', count: categories.length, action: () => openModal('categories'), permission: 'categories' },
+    { id: 'expense-categories', title: 'Categorías de Gastos', subtitle: 'Gestionar tipos de gastos', icon: 'pricetags', color: '#EC4899', count: expenseCategories.length, action: () => openModal('expense-categories'), permission: 'expenses' },
+    { id: 'expenses', title: 'Gastos', subtitle: 'Registrar gastos del negocio', icon: 'receipt', color: '#EF4444', count: expenses.length, action: () => openModal('expenses'), permission: 'expenses' },
+    { id: 'users', title: 'Usuarios', subtitle: 'Gestionar usuarios y permisos', icon: 'people-circle', color: '#6366F1', count: users.length, action: () => openModal('users'), permission: 'users' },
+    { id: 'settings', title: 'Configuración', subtitle: 'Ajustes de la aplicación', icon: 'settings', color: '#64748B', action: () => openModal('settings'), permission: 'settings' },
   ];
+
+  // Filter menu items based on permissions
+  const filteredMenuItems = menuItems.filter(item => hasPermission(item.permission));
 
   if (loading) {
     return (
@@ -577,9 +657,29 @@ export default function More() {
           <Text style={styles.title}>Más</Text>
         </View>
 
+        {/* User Profile Card */}
+        <View style={styles.userCard}>
+          <View style={styles.userAvatar}>
+            <Ionicons name="person" size={28} color="#fff" />
+          </View>
+          <View style={styles.userInfo}>
+            <Text style={styles.userName}>{user?.name || 'Usuario'}</Text>
+            <Text style={styles.userRole}>
+              {user?.role === 'admin' ? 'Administrador' : user?.role === 'vendedor' ? 'Vendedor' : 'Cajero'}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+            <Ionicons name="log-out-outline" size={22} color="#EF4444" />
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.businessCard}>
           <View style={styles.businessIconContainer}>
-            <Ionicons name="storefront" size={32} color="#3B82F6" />
+            {settings?.logo ? (
+              <Image source={{ uri: settings.logo }} style={styles.businessLogo} />
+            ) : (
+              <Ionicons name="storefront" size={32} color="#3B82F6" />
+            )}
           </View>
           <View style={styles.businessInfo}>
             <Text style={styles.businessName}>{settings?.business_name || 'Mi Negocio'}</Text>
@@ -611,7 +711,7 @@ export default function More() {
 
         <View style={styles.menuSection}>
           <Text style={styles.menuSectionTitle}>Gestión</Text>
-          {menuItems.map((item) => (
+          {filteredMenuItems.map((item) => (
             <TouchableOpacity
               key={item.id}
               style={styles.menuItem}
@@ -1255,6 +1355,85 @@ export default function More() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Users Modal (Admin Only) */}
+      <Modal visible={activeModal === 'users'} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Gestión de Usuarios</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.formContainer}>
+              {users.length === 0 ? (
+                <Text style={styles.emptyText}>No hay usuarios registrados</Text>
+              ) : (
+                users.map((u) => (
+                  <View key={u.id} style={styles.userItem}>
+                    <View style={[styles.userItemAvatar, !u.is_active && { opacity: 0.5 }]}>
+                      <Ionicons name="person" size={24} color="#fff" />
+                    </View>
+                    <View style={styles.userItemInfo}>
+                      <View style={styles.userItemNameRow}>
+                        <Text style={[styles.userItemName, !u.is_active && { color: '#64748B' }]}>{u.name}</Text>
+                        {u.id === user?.id && (
+                          <View style={styles.currentUserBadge}>
+                            <Text style={styles.currentUserBadgeText}>Tú</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.userItemEmail}>{u.email}</Text>
+                      <View style={styles.userItemRoleRow}>
+                        <TouchableOpacity
+                          style={[styles.roleBadge, u.role === 'admin' && styles.roleBadgeActive]}
+                          onPress={() => u.id !== user?.id && handleUpdateUserRole(u.id, 'admin')}
+                          disabled={u.id === user?.id}
+                        >
+                          <Text style={[styles.roleBadgeText, u.role === 'admin' && styles.roleBadgeTextActive]}>Admin</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.roleBadge, u.role === 'vendedor' && styles.roleBadgeActive]}
+                          onPress={() => u.id !== user?.id && handleUpdateUserRole(u.id, 'vendedor')}
+                          disabled={u.id === user?.id}
+                        >
+                          <Text style={[styles.roleBadgeText, u.role === 'vendedor' && styles.roleBadgeTextActive]}>Vendedor</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.roleBadge, u.role === 'cajero' && styles.roleBadgeActive]}
+                          onPress={() => u.id !== user?.id && handleUpdateUserRole(u.id, 'cajero')}
+                          disabled={u.id === user?.id}
+                        >
+                          <Text style={[styles.roleBadgeText, u.role === 'cajero' && styles.roleBadgeTextActive]}>Cajero</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    {u.id !== user?.id && (
+                      <TouchableOpacity
+                        style={[styles.toggleActiveBtn, !u.is_active && styles.toggleActiveBtnActive]}
+                        onPress={() => handleToggleUserActive(u.id, u.is_active)}
+                      >
+                        <Ionicons
+                          name={u.is_active ? 'close-circle' : 'checkmark-circle'}
+                          size={24}
+                          color={u.is_active ? '#EF4444' : '#10B981'}
+                        />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ))
+              )}
+              <View style={styles.userInfoNote}>
+                <Ionicons name="information-circle" size={18} color="#64748B" />
+                <Text style={styles.userInfoNoteText}>
+                  Los nuevos usuarios pueden registrarse desde la pantalla de login. Toca los badges de rol para cambiar permisos.
+                </Text>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1407,4 +1586,30 @@ const styles = StyleSheet.create({
   switchInfo: { flex: 1 },
   switchLabel: { fontSize: 16, color: '#fff', fontWeight: '500' },
   switchDescription: { fontSize: 12, color: '#64748B', marginTop: 2 },
+  // User Profile Card
+  userCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E293B', marginHorizontal: 16, padding: 16, borderRadius: 16, marginBottom: 16 },
+  userAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#3B82F6', justifyContent: 'center', alignItems: 'center' },
+  userInfo: { flex: 1, marginLeft: 14 },
+  userName: { fontSize: 18, fontWeight: '600', color: '#fff' },
+  userRole: { fontSize: 14, color: '#10B981', marginTop: 2 },
+  logoutBtn: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#EF444422', justifyContent: 'center', alignItems: 'center' },
+  businessLogo: { width: 56, height: 56, borderRadius: 16 },
+  // Users Modal
+  userItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0F172A', padding: 14, borderRadius: 12, marginBottom: 12 },
+  userItemAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#6366F1', justifyContent: 'center', alignItems: 'center' },
+  userItemInfo: { flex: 1, marginLeft: 12 },
+  userItemNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  userItemName: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  currentUserBadge: { backgroundColor: '#3B82F622', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 },
+  currentUserBadgeText: { color: '#3B82F6', fontSize: 11, fontWeight: '600' },
+  userItemEmail: { fontSize: 13, color: '#64748B', marginTop: 2 },
+  userItemRoleRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  roleBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#334155' },
+  roleBadgeActive: { backgroundColor: '#6366F6' },
+  roleBadgeText: { color: '#94A3B8', fontSize: 12, fontWeight: '500' },
+  roleBadgeTextActive: { color: '#fff' },
+  toggleActiveBtn: { padding: 8 },
+  toggleActiveBtnActive: {},
+  userInfoNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#0F172A', padding: 14, borderRadius: 12, marginTop: 16 },
+  userInfoNoteText: { flex: 1, color: '#64748B', fontSize: 13, lineHeight: 18 },
 });

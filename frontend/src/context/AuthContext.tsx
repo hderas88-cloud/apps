@@ -1,6 +1,33 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import api from '../services/api';
+
+// Simple storage wrapper for web compatibility
+const storage = {
+  getItem: async (key: string): Promise<string | null> => {
+    if (Platform.OS === 'web') {
+      return localStorage.getItem(key);
+    }
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    return AsyncStorage.getItem(key);
+  },
+  setItem: async (key: string, value: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      localStorage.setItem(key, value);
+      return;
+    }
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    return AsyncStorage.setItem(key, value);
+  },
+  removeItem: async (key: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      localStorage.removeItem(key);
+      return;
+    }
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    return AsyncStorage.removeItem(key);
+  },
+};
 
 export type UserRole = 'admin' | 'vendedor' | 'cajero';
 
@@ -48,8 +75,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const loadStoredAuth = async () => {
     try {
-      const storedToken = await AsyncStorage.getItem('auth_token');
-      const storedUser = await AsyncStorage.getItem('auth_user');
+      const storedToken = await storage.getItem('auth_token');
+      const storedUser = await storage.getItem('auth_user');
       
       if (storedToken && storedUser) {
         setToken(storedToken);
@@ -76,8 +103,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const response = await api.post('/auth/login', { email, password });
     const { access_token, user: userData } = response.data;
     
-    await AsyncStorage.setItem('auth_token', access_token);
-    await AsyncStorage.setItem('auth_user', JSON.stringify(userData));
+    await storage.setItem('auth_token', access_token);
+    await storage.setItem('auth_user', JSON.stringify(userData));
     
     api.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
     setToken(access_token);
@@ -88,8 +115,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const response = await api.post('/auth/register', { email, name, password, role });
     const { access_token, user: userData } = response.data;
     
-    await AsyncStorage.setItem('auth_token', access_token);
-    await AsyncStorage.setItem('auth_user', JSON.stringify(userData));
+    await storage.setItem('auth_token', access_token);
+    await storage.setItem('auth_user', JSON.stringify(userData));
     
     api.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
     setToken(access_token);
@@ -103,8 +130,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // Ignore logout errors
     }
     
-    await AsyncStorage.removeItem('auth_token');
-    await AsyncStorage.removeItem('auth_user');
+    await storage.removeItem('auth_token');
+    await storage.removeItem('auth_user');
     delete api.defaults.headers.common['Authorization'];
     setToken(null);
     setUser(null);
