@@ -51,7 +51,7 @@ export default function POS() {
       setCustomers(customersData);
       setSettings(settingsData);
     } catch (error) {
-      console.error('Failed to fetch data:', error);
+      console.error('Error al cargar datos:', error);
     } finally {
       setLoading(false);
     }
@@ -81,7 +81,7 @@ export default function POS() {
     const currentQty = cartItem ? cartItem.quantity : 0;
 
     if (currentQty >= product.stock) {
-      Alert.alert('Out of Stock', `Only ${product.stock} items available`);
+      Alert.alert('Sin Stock', `Solo hay ${product.stock} unidades disponibles`);
       return;
     }
 
@@ -117,11 +117,11 @@ export default function POS() {
       setShowCartModal(false);
       setShowSuccessModal(true);
 
-      // Refresh products to update stock
+      // Actualizar productos para reflejar stock
       const updatedProducts = await getProducts({ active_only: true });
       setProducts(updatedProducts);
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Failed to process sale');
+      Alert.alert('Error', error.response?.data?.detail || 'Error al procesar la venta');
     } finally {
       setProcessing(false);
     }
@@ -181,7 +181,7 @@ export default function POS() {
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>Point of Sale</Text>
+        <Text style={styles.title}>Punto de Venta</Text>
         <TouchableOpacity
           style={styles.cartBtn}
           onPress={() => setShowCartModal(true)}
@@ -195,12 +195,12 @@ export default function POS() {
         </TouchableOpacity>
       </View>
 
-      {/* Search Bar */}
+      {/* Barra de Búsqueda */}
       <View style={styles.searchContainer}>
         <Ionicons name="search" size={20} color="#64748B" style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search products, SKU, or barcode..."
+          placeholder="Buscar productos, SKU o código..."
           placeholderTextColor="#64748B"
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -212,7 +212,7 @@ export default function POS() {
         )}
       </View>
 
-      {/* Categories */}
+      {/* Categorías */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -224,7 +224,7 @@ export default function POS() {
           onPress={() => setSelectedCategory(null)}
         >
           <Text style={[styles.categoryChipText, !selectedCategory && styles.categoryChipTextActive]}>
-            All
+            Todos
           </Text>
         </TouchableOpacity>
         {categories.map((category) => (
@@ -249,7 +249,7 @@ export default function POS() {
         ))}
       </ScrollView>
 
-      {/* Products Grid */}
+      {/* Grid de Productos */}
       <FlatList
         data={filteredProducts}
         renderItem={renderProductCard}
@@ -264,12 +264,12 @@ export default function POS() {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Ionicons name="cube-outline" size={64} color="#64748B" />
-            <Text style={styles.emptyText}>No products found</Text>
+            <Text style={styles.emptyText}>No se encontraron productos</Text>
           </View>
         }
       />
 
-      {/* Bottom Cart Summary */}
+      {/* Barra de Carrito Inferior */}
       {cart.items.length > 0 && (
         <TouchableOpacity
           style={styles.bottomCartBar}
@@ -277,23 +277,23 @@ export default function POS() {
         >
           <View style={styles.bottomCartLeft}>
             <View style={styles.bottomCartItems}>
-              <Text style={styles.bottomCartItemsText}>{cart.items.length} items</Text>
+              <Text style={styles.bottomCartItemsText}>{cart.items.length} productos</Text>
             </View>
             <Text style={styles.bottomCartTotal}>{formatCurrency(total)}</Text>
           </View>
           <View style={styles.bottomCartRight}>
-            <Text style={styles.viewCartText}>View Cart</Text>
+            <Text style={styles.viewCartText}>Ver Carrito</Text>
             <Ionicons name="chevron-forward" size={20} color="#fff" />
           </View>
         </TouchableOpacity>
       )}
 
-      {/* Cart Modal */}
+      {/* Modal de Carrito */}
       <Modal visible={showCartModal} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.cartModal}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Shopping Cart</Text>
+              <Text style={styles.modalTitle}>Carrito de Compras</Text>
               <TouchableOpacity onPress={() => setShowCartModal(false)}>
                 <Ionicons name="close" size={24} color="#fff" />
               </TouchableOpacity>
@@ -304,7 +304,7 @@ export default function POS() {
                 <View key={item.product_id} style={styles.cartItem}>
                   <View style={styles.cartItemInfo}>
                     <Text style={styles.cartItemName}>{item.product_name}</Text>
-                    <Text style={styles.cartItemPrice}>{formatCurrency(item.price)} each</Text>
+                    <Text style={styles.cartItemPrice}>{formatCurrency(item.price)} c/u</Text>
                   </View>
                   <View style={styles.cartItemQuantity}>
                     <TouchableOpacity
@@ -331,16 +331,16 @@ export default function POS() {
               ))}
             </ScrollView>
 
-            {/* Customer Selection */}
+            {/* Selección de Cliente */}
             <TouchableOpacity style={styles.customerSelector}>
               <Ionicons name="person" size={20} color="#64748B" />
               <Text style={styles.customerText}>
-                {selectedCustomer ? selectedCustomer.name : 'Walk-in Customer'}
+                {selectedCustomer ? selectedCustomer.name : 'Cliente General'}
               </Text>
               <Ionicons name="chevron-down" size={20} color="#64748B" />
             </TouchableOpacity>
 
-            {/* Cart Summary */}
+            {/* Resumen del Carrito */}
             <View style={styles.cartSummary}>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Subtotal</Text>
@@ -348,13 +348,13 @@ export default function POS() {
               </View>
               {taxRate > 0 && (
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Tax ({taxRate}%)</Text>
+                  <Text style={styles.summaryLabel}>Impuesto ({taxRate}%)</Text>
                   <Text style={styles.summaryValue}>{formatCurrency(taxAmount)}</Text>
                 </View>
               )}
               {discount > 0 && (
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Discount</Text>
+                  <Text style={styles.summaryLabel}>Descuento</Text>
                   <Text style={[styles.summaryValue, { color: '#10B981' }]}>
                     -{formatCurrency(discount)}
                   </Text>
@@ -366,7 +366,7 @@ export default function POS() {
               </View>
             </View>
 
-            {/* Action Buttons */}
+            {/* Botones de Acción */}
             <View style={styles.cartActions}>
               <TouchableOpacity
                 style={styles.clearCartBtn}
@@ -376,7 +376,7 @@ export default function POS() {
                 }}
               >
                 <Ionicons name="trash" size={20} color="#EF4444" />
-                <Text style={styles.clearCartText}>Clear</Text>
+                <Text style={styles.clearCartText}>Vaciar</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.checkoutBtn, cart.items.length === 0 && styles.disabledBtn]}
@@ -388,26 +388,26 @@ export default function POS() {
                 disabled={cart.items.length === 0}
               >
                 <Ionicons name="card" size={20} color="#fff" />
-                <Text style={styles.checkoutText}>Checkout</Text>
+                <Text style={styles.checkoutText}>Cobrar</Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* Payment Modal */}
+      {/* Modal de Pago */}
       <Modal visible={showPaymentModal} animationType="fade" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.paymentModal}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Payment Method</Text>
+              <Text style={styles.modalTitle}>Seleccionar Método de Pago</Text>
               <TouchableOpacity onPress={() => setShowPaymentModal(false)}>
                 <Ionicons name="close" size={24} color="#fff" />
               </TouchableOpacity>
             </View>
 
             <View style={styles.paymentTotal}>
-              <Text style={styles.paymentTotalLabel}>Total Amount</Text>
+              <Text style={styles.paymentTotalLabel}>Total a Cobrar</Text>
               <Text style={styles.paymentTotalValue}>{formatCurrency(total)}</Text>
             </View>
 
@@ -420,7 +420,7 @@ export default function POS() {
                 <View style={[styles.paymentMethodIcon, { backgroundColor: '#10B98122' }]}>
                   <Ionicons name="cash" size={32} color="#10B981" />
                 </View>
-                <Text style={styles.paymentMethodText}>Cash</Text>
+                <Text style={styles.paymentMethodText}>Efectivo</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -431,7 +431,7 @@ export default function POS() {
                 <View style={[styles.paymentMethodIcon, { backgroundColor: '#3B82F622' }]}>
                   <Ionicons name="card" size={32} color="#3B82F6" />
                 </View>
-                <Text style={styles.paymentMethodText}>Card</Text>
+                <Text style={styles.paymentMethodText}>Tarjeta</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -442,30 +442,30 @@ export default function POS() {
                 <View style={[styles.paymentMethodIcon, { backgroundColor: '#8B5CF622' }]}>
                   <Ionicons name="swap-horizontal" size={32} color="#8B5CF6" />
                 </View>
-                <Text style={styles.paymentMethodText}>Transfer</Text>
+                <Text style={styles.paymentMethodText}>Transferencia</Text>
               </TouchableOpacity>
             </View>
 
             {processing && (
               <View style={styles.processingOverlay}>
                 <ActivityIndicator size="large" color="#3B82F6" />
-                <Text style={styles.processingText}>Processing...</Text>
+                <Text style={styles.processingText}>Procesando...</Text>
               </View>
             )}
           </View>
         </View>
       </Modal>
 
-      {/* Success Modal */}
+      {/* Modal de Éxito */}
       <Modal visible={showSuccessModal} animationType="fade" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.successModal}>
             <View style={styles.successIcon}>
               <Ionicons name="checkmark-circle" size={80} color="#10B981" />
             </View>
-            <Text style={styles.successTitle}>Sale Complete!</Text>
+            <Text style={styles.successTitle}>¡Venta Completada!</Text>
             <Text style={styles.successInvoice}>
-              Invoice: {lastSale?.invoice_number}
+              Factura: {lastSale?.invoice_number}
             </Text>
             <Text style={styles.successTotal}>
               Total: {formatCurrency(lastSale?.total || 0)}
@@ -475,18 +475,17 @@ export default function POS() {
               <TouchableOpacity
                 style={styles.printBtn}
                 onPress={() => {
-                  // TODO: Print receipt
-                  Alert.alert('Print', 'Print functionality coming soon');
+                  Alert.alert('Imprimir', 'Función de impresión próximamente');
                 }}
               >
                 <Ionicons name="print" size={20} color="#3B82F6" />
-                <Text style={styles.printBtnText}>Print Receipt</Text>
+                <Text style={styles.printBtnText}>Imprimir Ticket</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.newSaleBtn}
                 onPress={() => setShowSuccessModal(false)}
               >
-                <Text style={styles.newSaleBtnText}>New Sale</Text>
+                <Text style={styles.newSaleBtnText}>Nueva Venta</Text>
               </TouchableOpacity>
             </View>
           </View>

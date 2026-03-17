@@ -38,7 +38,6 @@ export default function Products() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Form state
   const [formData, setFormData] = useState({
     name: '',
     sku: '',
@@ -60,7 +59,7 @@ export default function Products() {
       setProducts(productsData);
       setCategories(categoriesData);
     } catch (error) {
-      console.error('Failed to fetch data:', error);
+      console.error('Error al cargar datos:', error);
     } finally {
       setLoading(false);
     }
@@ -118,7 +117,7 @@ export default function Products() {
 
   const handleSave = async () => {
     if (!formData.name || !formData.sku || !formData.price || !formData.cost) {
-      Alert.alert('Error', 'Please fill in all required fields');
+      Alert.alert('Error', 'Por favor completa todos los campos requeridos');
       return;
     }
 
@@ -146,7 +145,7 @@ export default function Products() {
       setShowModal(false);
       await fetchData();
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Failed to save product');
+      Alert.alert('Error', error.response?.data?.detail || 'Error al guardar producto');
     } finally {
       setSaving(false);
     }
@@ -154,19 +153,19 @@ export default function Products() {
 
   const handleDelete = (product: Product) => {
     Alert.alert(
-      'Delete Product',
-      `Are you sure you want to delete "${product.name}"?`,
+      'Eliminar Producto',
+      `¿Estás seguro de eliminar "${product.name}"?`,
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Delete',
+          text: 'Eliminar',
           style: 'destructive',
           onPress: async () => {
             try {
               await deleteProduct(product.id);
               await fetchData();
             } catch (error) {
-              Alert.alert('Error', 'Failed to delete product');
+              Alert.alert('Error', 'Error al eliminar producto');
             }
           },
         },
@@ -175,9 +174,9 @@ export default function Products() {
   };
 
   const getCategoryName = (categoryId?: string) => {
-    if (!categoryId) return 'Uncategorized';
+    if (!categoryId) return 'Sin categoría';
     const category = categories.find((c) => c.id === categoryId);
-    return category?.name || 'Uncategorized';
+    return category?.name || 'Sin categoría';
   };
 
   const getCategoryColor = (categoryId?: string) => {
@@ -207,11 +206,11 @@ export default function Products() {
       </View>
       <View style={styles.productDetails}>
         <View style={styles.detailItem}>
-          <Text style={styles.detailLabel}>Price</Text>
+          <Text style={styles.detailLabel}>Precio</Text>
           <Text style={styles.detailValue}>{formatCurrency(product.price)}</Text>
         </View>
         <View style={styles.detailItem}>
-          <Text style={styles.detailLabel}>Cost</Text>
+          <Text style={styles.detailLabel}>Costo</Text>
           <Text style={styles.detailValue}>{formatCurrency(product.cost)}</Text>
         </View>
         <View style={styles.detailItem}>
@@ -255,20 +254,18 @@ export default function Products() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>Products</Text>
+        <Text style={styles.title}>Productos</Text>
         <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
           <Ionicons name="add" size={24} color="#fff" />
         </TouchableOpacity>
       </View>
 
-      {/* Search Bar */}
       <View style={styles.searchContainer}>
         <Ionicons name="search" size={20} color="#64748B" style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search products..."
+          placeholder="Buscar productos..."
           placeholderTextColor="#64748B"
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -280,7 +277,6 @@ export default function Products() {
         )}
       </View>
 
-      {/* Filters */}
       <View style={styles.filtersContainer}>
         <ScrollView
           horizontal
@@ -295,7 +291,7 @@ export default function Products() {
             }}
           >
             <Text style={[styles.filterChipText, !selectedCategory && !showLowStock && styles.filterChipTextActive]}>
-              All ({products.length})
+              Todos ({products.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -312,7 +308,7 @@ export default function Products() {
               style={{ marginRight: 4 }}
             />
             <Text style={[styles.filterChipText, showLowStock && { color: '#F59E0B' }]}>
-              Low Stock
+              Stock Bajo
             </Text>
           </TouchableOpacity>
           {categories.map((category) => (
@@ -343,7 +339,6 @@ export default function Products() {
         </ScrollView>
       </View>
 
-      {/* Products List */}
       <FlatList
         data={filteredProducts}
         renderItem={renderProductItem}
@@ -356,16 +351,15 @@ export default function Products() {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Ionicons name="cube-outline" size={64} color="#64748B" />
-            <Text style={styles.emptyText}>No products found</Text>
+            <Text style={styles.emptyText}>No se encontraron productos</Text>
             <TouchableOpacity style={styles.emptyBtn} onPress={openAddModal}>
               <Ionicons name="add" size={20} color="#fff" />
-              <Text style={styles.emptyBtnText}>Add Product</Text>
+              <Text style={styles.emptyBtnText}>Agregar Producto</Text>
             </TouchableOpacity>
           </View>
         }
       />
 
-      {/* Add/Edit Product Modal */}
       <Modal visible={showModal} animationType="slide" transparent>
         <KeyboardAvoidingView
           style={styles.modalOverlay}
@@ -374,7 +368,7 @@ export default function Products() {
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                {editingProduct ? 'Edit Product' : 'Add Product'}
+                {editingProduct ? 'Editar Producto' : 'Agregar Producto'}
               </Text>
               <TouchableOpacity onPress={() => setShowModal(false)}>
                 <Ionicons name="close" size={24} color="#fff" />
@@ -383,10 +377,10 @@ export default function Products() {
 
             <ScrollView style={styles.formContainer} showsVerticalScrollIndicator={false}>
               <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Product Name *</Text>
+                <Text style={styles.formLabel}>Nombre del Producto *</Text>
                 <TextInput
                   style={styles.formInput}
-                  placeholder="Enter product name"
+                  placeholder="Ingresa el nombre"
                   placeholderTextColor="#64748B"
                   value={formData.name}
                   onChangeText={(text) => setFormData({ ...formData, name: text })}
@@ -406,10 +400,10 @@ export default function Products() {
                   />
                 </View>
                 <View style={[styles.formGroup, { flex: 1, marginLeft: 12 }]}>
-                  <Text style={styles.formLabel}>Barcode</Text>
+                  <Text style={styles.formLabel}>Código de Barras</Text>
                   <TextInput
                     style={styles.formInput}
-                    placeholder="Barcode"
+                    placeholder="Código"
                     placeholderTextColor="#64748B"
                     value={formData.barcode}
                     onChangeText={(text) => setFormData({ ...formData, barcode: text })}
@@ -418,7 +412,7 @@ export default function Products() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Category</Text>
+                <Text style={styles.formLabel}>Categoría</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -449,7 +443,7 @@ export default function Products() {
 
               <View style={styles.formRow}>
                 <View style={[styles.formGroup, { flex: 1 }]}>
-                  <Text style={styles.formLabel}>Price *</Text>
+                  <Text style={styles.formLabel}>Precio *</Text>
                   <TextInput
                     style={styles.formInput}
                     placeholder="0.00"
@@ -460,7 +454,7 @@ export default function Products() {
                   />
                 </View>
                 <View style={[styles.formGroup, { flex: 1, marginLeft: 12 }]}>
-                  <Text style={styles.formLabel}>Cost *</Text>
+                  <Text style={styles.formLabel}>Costo *</Text>
                   <TextInput
                     style={styles.formInput}
                     placeholder="0.00"
@@ -485,7 +479,7 @@ export default function Products() {
                   />
                 </View>
                 <View style={[styles.formGroup, { flex: 1, marginLeft: 12 }]}>
-                  <Text style={styles.formLabel}>Min Stock Alert</Text>
+                  <Text style={styles.formLabel}>Stock Mínimo</Text>
                   <TextInput
                     style={styles.formInput}
                     placeholder="5"
@@ -498,10 +492,10 @@ export default function Products() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Description</Text>
+                <Text style={styles.formLabel}>Descripción</Text>
                 <TextInput
                   style={[styles.formInput, styles.formTextarea]}
-                  placeholder="Product description"
+                  placeholder="Descripción del producto"
                   placeholderTextColor="#64748B"
                   value={formData.description}
                   onChangeText={(text) => setFormData({ ...formData, description: text })}
@@ -516,7 +510,7 @@ export default function Products() {
                 style={styles.cancelBtn}
                 onPress={() => setShowModal(false)}
               >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
+                <Text style={styles.cancelBtnText}>Cancelar</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.saveBtn, saving && styles.savingBtn]}
@@ -527,7 +521,7 @@ export default function Products() {
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
                   <Text style={styles.saveBtnText}>
-                    {editingProduct ? 'Update' : 'Add Product'}
+                    {editingProduct ? 'Actualizar' : 'Agregar'}
                   </Text>
                 )}
               </TouchableOpacity>

@@ -37,7 +37,7 @@ export default function Reports() {
       setProfitData(profit);
       setInventoryData(inventory);
     } catch (error) {
-      console.error('Failed to fetch reports:', error);
+      console.error('Error al cargar reportes:', error);
     } finally {
       setLoading(false);
     }
@@ -58,20 +58,18 @@ export default function Reports() {
 
     return (
       <View style={styles.reportContent}>
-        {/* Summary Cards */}
         <View style={styles.summaryCards}>
           <View style={[styles.summaryCard, { backgroundColor: '#3B82F622' }]}>
-            <Text style={styles.summaryLabel}>Total Sales</Text>
+            <Text style={styles.summaryLabel}>Total Ventas</Text>
             <Text style={[styles.summaryValue, { color: '#3B82F6' }]}>
               {formatCurrency(salesData.total_sales)}
             </Text>
-            <Text style={styles.summarySubtext}>{salesData.total_transactions} transactions</Text>
+            <Text style={styles.summarySubtext}>{salesData.total_transactions} transacciones</Text>
           </View>
         </View>
 
-        {/* Best Sellers */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Best Selling Products</Text>
+          <Text style={styles.sectionTitle}>Productos Más Vendidos</Text>
           {salesData.best_sellers?.map((item: any, index: number) => (
             <View key={index} style={styles.listItem}>
               <View style={styles.rankBadge}>
@@ -79,33 +77,32 @@ export default function Reports() {
               </View>
               <View style={styles.listItemInfo}>
                 <Text style={styles.listItemName}>{item.name}</Text>
-                <Text style={styles.listItemSubtext}>{item.quantity} units sold</Text>
+                <Text style={styles.listItemSubtext}>{item.quantity} unidades vendidas</Text>
               </View>
               <Text style={styles.listItemValue}>{formatCurrency(item.revenue)}</Text>
             </View>
           ))}
           {(!salesData.best_sellers || salesData.best_sellers.length === 0) && (
-            <Text style={styles.emptyText}>No sales data available</Text>
+            <Text style={styles.emptyText}>No hay datos de ventas disponibles</Text>
           )}
         </View>
 
-        {/* Daily Sales */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Recent Sales by Date</Text>
+          <Text style={styles.sectionTitle}>Ventas Recientes por Fecha</Text>
           {salesData.sales_by_date?.slice(-7).reverse().map((item: any, index: number) => (
             <View key={index} style={styles.dateItem}>
               <View style={styles.dateInfo}>
                 <Text style={styles.dateText}>{item.date}</Text>
-                <Text style={styles.dateCount}>{item.count} sales</Text>
+                <Text style={styles.dateCount}>{item.count} ventas</Text>
               </View>
               <View style={styles.dateValues}>
                 <Text style={styles.dateTotal}>{formatCurrency(item.total)}</Text>
-                <Text style={styles.dateProfit}>Profit: {formatCurrency(item.profit)}</Text>
+                <Text style={styles.dateProfit}>Ganancia: {formatCurrency(item.profit)}</Text>
               </View>
             </View>
           ))}
           {(!salesData.sales_by_date || salesData.sales_by_date.length === 0) && (
-            <Text style={styles.emptyText}>No sales data available</Text>
+            <Text style={styles.emptyText}>No hay datos de ventas disponibles</Text>
           )}
         </View>
       </View>
@@ -117,45 +114,43 @@ export default function Reports() {
 
     return (
       <View style={styles.reportContent}>
-        {/* P&L Summary */}
         <View style={styles.plSummary}>
           <View style={styles.plRow}>
-            <Text style={styles.plLabel}>Revenue</Text>
+            <Text style={styles.plLabel}>Ingresos</Text>
             <Text style={[styles.plValue, { color: '#10B981' }]}>
               {formatCurrency(profitData.revenue)}
             </Text>
           </View>
           <View style={styles.plRow}>
-            <Text style={styles.plLabel}>Cost of Goods</Text>
+            <Text style={styles.plLabel}>Costo de Productos</Text>
             <Text style={[styles.plValue, { color: '#EF4444' }]}>
               -{formatCurrency(profitData.cost_of_goods)}
             </Text>
           </View>
           <View style={[styles.plRow, styles.plSubtotal]}>
-            <Text style={styles.plSubtotalLabel}>Gross Profit</Text>
+            <Text style={styles.plSubtotalLabel}>Ganancia Bruta</Text>
             <Text style={styles.plSubtotalValue}>{formatCurrency(profitData.gross_profit)}</Text>
           </View>
           <View style={styles.plRow}>
-            <Text style={styles.plLabel}>Operating Expenses</Text>
+            <Text style={styles.plLabel}>Gastos Operativos</Text>
             <Text style={[styles.plValue, { color: '#EF4444' }]}>
               -{formatCurrency(profitData.expenses)}
             </Text>
           </View>
           <View style={[styles.plRow, styles.plTotal]}>
-            <Text style={styles.plTotalLabel}>Net Profit</Text>
+            <Text style={styles.plTotalLabel}>Ganancia Neta</Text>
             <Text style={[styles.plTotalValue, profitData.net_profit < 0 && { color: '#EF4444' }]}>
               {formatCurrency(profitData.net_profit)}
             </Text>
           </View>
           <View style={styles.marginBadge}>
-            <Text style={styles.marginLabel}>Profit Margin</Text>
+            <Text style={styles.marginLabel}>Margen de Ganancia</Text>
             <Text style={styles.marginValue}>{formatPercentage(profitData.profit_margin)}</Text>
           </View>
         </View>
 
-        {/* Expenses by Category */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Expenses by Category</Text>
+          <Text style={styles.sectionTitle}>Gastos por Categoría</Text>
           {Object.entries(profitData.expenses_by_category || {}).map(([category, amount], index) => (
             <View key={index} style={styles.expenseItem}>
               <View style={styles.expenseInfo}>
@@ -166,7 +161,7 @@ export default function Reports() {
             </View>
           ))}
           {Object.keys(profitData.expenses_by_category || {}).length === 0 && (
-            <Text style={styles.emptyText}>No expenses recorded</Text>
+            <Text style={styles.emptyText}>No hay gastos registrados</Text>
           )}
         </View>
       </View>
@@ -178,34 +173,32 @@ export default function Reports() {
 
     return (
       <View style={styles.reportContent}>
-        {/* Inventory Summary */}
         <View style={styles.inventorySummary}>
           <View style={styles.inventoryCard}>
             <Ionicons name="cube" size={24} color="#3B82F6" />
             <Text style={styles.inventoryCardValue}>{formatNumber(inventoryData.total_products)}</Text>
-            <Text style={styles.inventoryCardLabel}>Total Products</Text>
+            <Text style={styles.inventoryCardLabel}>Total Productos</Text>
           </View>
           <View style={styles.inventoryCard}>
             <Ionicons name="cash" size={24} color="#10B981" />
             <Text style={styles.inventoryCardValue}>{formatCurrency(inventoryData.total_stock_value)}</Text>
-            <Text style={styles.inventoryCardLabel}>Stock Value</Text>
+            <Text style={styles.inventoryCardLabel}>Valor en Stock</Text>
           </View>
           <View style={styles.inventoryCard}>
             <Ionicons name="trending-up" size={24} color="#8B5CF6" />
             <Text style={styles.inventoryCardValue}>{formatCurrency(inventoryData.total_retail_value)}</Text>
-            <Text style={styles.inventoryCardLabel}>Retail Value</Text>
+            <Text style={styles.inventoryCardLabel}>Valor de Venta</Text>
           </View>
           <View style={styles.inventoryCard}>
             <Ionicons name="wallet" size={24} color="#F59E0B" />
             <Text style={styles.inventoryCardValue}>{formatCurrency(inventoryData.potential_profit)}</Text>
-            <Text style={styles.inventoryCardLabel}>Potential Profit</Text>
+            <Text style={styles.inventoryCardLabel}>Ganancia Potencial</Text>
           </View>
         </View>
 
-        {/* Low Stock Items */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Low Stock Items</Text>
+            <Text style={styles.sectionTitle}>Productos con Stock Bajo</Text>
             <View style={styles.alertBadge}>
               <Text style={styles.alertBadgeText}>{inventoryData.low_stock_count}</Text>
             </View>
@@ -218,23 +211,22 @@ export default function Reports() {
               </View>
               <View style={styles.stockItemValues}>
                 <Text style={styles.stockItemStock}>{item.stock} / {item.min_stock}</Text>
-                <Text style={styles.stockItemLabel}>Current / Min</Text>
+                <Text style={styles.stockItemLabel}>Actual / Mín</Text>
               </View>
             </View>
           ))}
           {inventoryData.low_stock_count === 0 && (
             <View style={styles.allGoodContainer}>
               <Ionicons name="checkmark-circle" size={48} color="#10B981" />
-              <Text style={styles.allGoodText}>All items are well stocked!</Text>
+              <Text style={styles.allGoodText}>¡Todo el inventario está bien abastecido!</Text>
             </View>
           )}
         </View>
 
-        {/* Out of Stock */}
         {inventoryData.out_of_stock_count > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: '#EF4444' }]}>Out of Stock</Text>
+              <Text style={[styles.sectionTitle, { color: '#EF4444' }]}>Sin Stock</Text>
               <View style={[styles.alertBadge, { backgroundColor: '#EF4444' }]}>
                 <Text style={styles.alertBadgeText}>{inventoryData.out_of_stock_count}</Text>
               </View>
@@ -246,7 +238,7 @@ export default function Reports() {
                   <Text style={styles.stockItemSku}>{item.sku}</Text>
                 </View>
                 <TouchableOpacity style={styles.reorderBtn}>
-                  <Text style={styles.reorderBtnText}>Reorder</Text>
+                  <Text style={styles.reorderBtnText}>Reabastecer</Text>
                 </TouchableOpacity>
               </View>
             ))}
@@ -273,16 +265,14 @@ export default function Reports() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>Reports</Text>
+        <Text style={styles.title}>Reportes</Text>
         <TouchableOpacity style={styles.exportBtn}>
           <Ionicons name="download-outline" size={20} color="#fff" />
-          <Text style={styles.exportBtnText}>Export</Text>
+          <Text style={styles.exportBtnText}>Exportar</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Tabs */}
       <View style={styles.tabs}>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'sales' && styles.tabActive]}
@@ -293,7 +283,7 @@ export default function Reports() {
             size={20}
             color={activeTab === 'sales' ? '#3B82F6' : '#64748B'}
           />
-          <Text style={[styles.tabText, activeTab === 'sales' && styles.tabTextActive]}>Sales</Text>
+          <Text style={[styles.tabText, activeTab === 'sales' && styles.tabTextActive]}>Ventas</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'profit' && styles.tabActive]}
@@ -304,7 +294,7 @@ export default function Reports() {
             size={20}
             color={activeTab === 'profit' ? '#3B82F6' : '#64748B'}
           />
-          <Text style={[styles.tabText, activeTab === 'profit' && styles.tabTextActive]}>Profit/Loss</Text>
+          <Text style={[styles.tabText, activeTab === 'profit' && styles.tabTextActive]}>Ganancias</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'inventory' && styles.tabActive]}
@@ -315,11 +305,10 @@ export default function Reports() {
             size={20}
             color={activeTab === 'inventory' ? '#3B82F6' : '#64748B'}
           />
-          <Text style={[styles.tabText, activeTab === 'inventory' && styles.tabTextActive]}>Inventory</Text>
+          <Text style={[styles.tabText, activeTab === 'inventory' && styles.tabTextActive]}>Inventario</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Content */}
       <ScrollView
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}

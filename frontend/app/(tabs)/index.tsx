@@ -26,7 +26,7 @@ export default function Dashboard() {
       const data = await getDashboardStats();
       setStats(data);
     } catch (error) {
-      console.error('Failed to fetch stats:', error);
+      console.error('Error al cargar estadísticas:', error);
     } finally {
       setLoading(false);
     }
@@ -64,8 +64,8 @@ export default function Dashboard() {
         {/* Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.greeting}>Welcome back</Text>
-            <Text style={styles.title}>Dashboard</Text>
+            <Text style={styles.greeting}>Bienvenido</Text>
+            <Text style={styles.title}>Panel de Control</Text>
           </View>
           <TouchableOpacity style={styles.notificationBtn}>
             <Ionicons name="notifications-outline" size={24} color="#fff" />
@@ -77,76 +77,76 @@ export default function Dashboard() {
           </TouchableOpacity>
         </View>
 
-        {/* Quick Actions */}
+        {/* Acciones Rápidas */}
         <View style={styles.quickActions}>
           <TouchableOpacity
             style={[styles.quickActionBtn, { backgroundColor: '#3B82F6' }]}
             onPress={() => router.push('/pos')}
           >
             <Ionicons name="cart" size={24} color="#fff" />
-            <Text style={styles.quickActionText}>New Sale</Text>
+            <Text style={styles.quickActionText}>Nueva Venta</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.quickActionBtn, { backgroundColor: '#10B981' }]}
             onPress={() => router.push('/products')}
           >
             <Ionicons name="add-circle" size={24} color="#fff" />
-            <Text style={styles.quickActionText}>Add Product</Text>
+            <Text style={styles.quickActionText}>Agregar Producto</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.quickActionBtn, { backgroundColor: '#8B5CF6' }]}
             onPress={() => router.push('/reports')}
           >
             <Ionicons name="bar-chart" size={24} color="#fff" />
-            <Text style={styles.quickActionText}>Reports</Text>
+            <Text style={styles.quickActionText}>Reportes</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Stats Cards */}
+        {/* Tarjetas de Estadísticas */}
         <View style={styles.statsGrid}>
           <View style={[styles.statCard, styles.statCardPrimary]}>
             <View style={styles.statIconContainer}>
               <Ionicons name="trending-up" size={24} color="#3B82F6" />
             </View>
-            <Text style={styles.statLabel}>Today's Sales</Text>
+            <Text style={styles.statLabel}>Ventas de Hoy</Text>
             <Text style={styles.statValue}>{formatCurrency(stats?.today_sales || 0)}</Text>
-            <Text style={styles.statSubtext}>{stats?.today_sales_count || 0} transactions</Text>
+            <Text style={styles.statSubtext}>{stats?.today_sales_count || 0} transacciones</Text>
           </View>
 
           <View style={[styles.statCard, styles.statCardSuccess]}>
             <View style={styles.statIconContainer}>
               <Ionicons name="calendar" size={24} color="#10B981" />
             </View>
-            <Text style={styles.statLabel}>Monthly Sales</Text>
+            <Text style={styles.statLabel}>Ventas del Mes</Text>
             <Text style={styles.statValue}>{formatCurrency(stats?.monthly_sales || 0)}</Text>
-            <Text style={styles.statSubtext}>{stats?.monthly_sales_count || 0} transactions</Text>
+            <Text style={styles.statSubtext}>{stats?.monthly_sales_count || 0} transacciones</Text>
           </View>
 
           <View style={[styles.statCard, styles.statCardWarning]}>
             <View style={styles.statIconContainer}>
               <Ionicons name="wallet" size={24} color="#F59E0B" />
             </View>
-            <Text style={styles.statLabel}>Monthly Profit</Text>
+            <Text style={styles.statLabel}>Ganancia Mensual</Text>
             <Text style={styles.statValue}>{formatCurrency(stats?.monthly_profit || 0)}</Text>
-            <Text style={styles.statSubtext}>Gross profit</Text>
+            <Text style={styles.statSubtext}>Ganancia bruta</Text>
           </View>
 
           <View style={[styles.statCard, styles.statCardDanger]}>
             <View style={styles.statIconContainer}>
               <Ionicons name="receipt" size={24} color="#EF4444" />
             </View>
-            <Text style={styles.statLabel}>Monthly Expenses</Text>
+            <Text style={styles.statLabel}>Gastos del Mes</Text>
             <Text style={styles.statValue}>{formatCurrency(stats?.monthly_expenses || 0)}</Text>
-            <Text style={styles.statSubtext}>Total expenses</Text>
+            <Text style={styles.statSubtext}>Total gastos</Text>
           </View>
         </View>
 
-        {/* Low Stock Alert */}
+        {/* Alerta de Stock Bajo */}
         {stats && stats.low_stock_count > 0 && (
           <View style={styles.alertSection}>
             <View style={styles.alertHeader}>
               <Ionicons name="warning" size={20} color="#F59E0B" />
-              <Text style={styles.alertTitle}>Low Stock Alert</Text>
+              <Text style={styles.alertTitle}>Alerta de Stock Bajo</Text>
               <View style={styles.alertBadge}>
                 <Text style={styles.alertBadgeText}>{stats.low_stock_count}</Text>
               </View>
@@ -156,31 +156,31 @@ export default function Dashboard() {
                 <View style={styles.alertItemInfo}>
                   <Text style={styles.alertItemName}>{product.name}</Text>
                   <Text style={styles.alertItemStock}>
-                    Stock: {product.stock} / Min: {product.min_stock}
+                    Stock: {product.stock} / Mín: {product.min_stock}
                   </Text>
                 </View>
                 <TouchableOpacity style={styles.reorderBtn}>
-                  <Text style={styles.reorderBtnText}>Reorder</Text>
+                  <Text style={styles.reorderBtnText}>Reabastecer</Text>
                 </TouchableOpacity>
               </View>
             ))}
           </View>
         )}
 
-        {/* Inventory Summary */}
+        {/* Resumen de Inventario */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Inventory Summary</Text>
+          <Text style={styles.sectionTitle}>Resumen de Inventario</Text>
           <View style={styles.inventoryCard}>
             <View style={styles.inventoryItem}>
               <Ionicons name="cube" size={24} color="#3B82F6" />
               <Text style={styles.inventoryValue}>{formatNumber(stats?.total_products || 0)}</Text>
-              <Text style={styles.inventoryLabel}>Total Products</Text>
+              <Text style={styles.inventoryLabel}>Total Productos</Text>
             </View>
             <View style={styles.inventoryDivider} />
             <View style={styles.inventoryItem}>
               <Ionicons name="alert-circle" size={24} color="#F59E0B" />
               <Text style={styles.inventoryValue}>{formatNumber(stats?.low_stock_count || 0)}</Text>
-              <Text style={styles.inventoryLabel}>Low Stock</Text>
+              <Text style={styles.inventoryLabel}>Stock Bajo</Text>
             </View>
           </View>
         </View>
@@ -259,8 +259,9 @@ const styles = StyleSheet.create({
   },
   quickActionText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
+    textAlign: 'center',
   },
   statsGrid: {
     flexDirection: 'row',
