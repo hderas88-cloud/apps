@@ -1,0 +1,1000 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Modal,
+  FlatList,
+  Alert,
+  ActivityIndicator,
+  RefreshControl,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { getProducts, getCategories, createSale, getCustomers, getSettings } from '../../src/services/api';
+import { Product, Category, Customer, PaymentMethod, Settings } from '../../src/types';
+import { useCartStore } from '../../src/store/cartStore';
+import { formatCurrency } from '../../src/utils/formatters';
+
+export default function POS() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [showCartModal, setShowCartModal] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [discount, setDiscount] = useState(0);
+  const [processing, setProcessing] = useState(false);
+  const [lastSale, setLastSale] = useState<any>(null);
+
+  const cart = useCartStore();
+
+  const fetchData = async () => {
+    try {
+      const [productsData, categoriesData, customersData, settingsData] = await Promise.all([
+        getProducts({ active_only: true }),
+        getCategories(),
+        getCustomers(),
+        getSettings(),
+      ]);
+      setProducts(productsData);
+      setCategories(categoriesData);
+      setCustomers(customersData);
+      setSettings(settingsData);
+    } catch (error) {
+      console.error('Failed to fetch data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchData();
+    setRefreshing(false);
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const filteredProducts = products.filter((product) => {
+    const matchesSearch =
+      product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      product.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (product.barcode && product.barcode.includes(searchQuery));
+    const matchesCategory = !selectedCategory || product.category_id === selectedCategory;
+    return matchesSearch && matchesCategory && product.stock > 0;
+  });
+
+  const handleAddToCart = (product: Product) => {
+    const cartItem = cart.items.find((item) => item.product_id === product.id);
+    const currentQty = cartItem ? cartItem.quantity : 0;
+
+    if (currentQty >= product.stock) {
+      Alert.alert('Out of Stock', `Only ${product.stock} items available`);
+      return;
+    }
+
+    cart.addItem(product);
+  };
+
+  const handleCheckout = async (paymentMethod: PaymentMethod) => {
+    if (cart.items.length === 0) return;
+
+    setProcessing(true);
+    try {
+      const taxRate = settings?.tax_rate || 0;
+      const subtotal = cart.getSubtotal();
+      const taxAmount = cart.getTaxAmount(taxRate);
+      const total = cart.getTotal(taxRate, discount);
+
+      const sale = await createSale({
+        items: cart.items,
+        customer_id: selectedCustomer?.id,
+        subtotal,
+        tax_rate: taxRate,
+        tax_amount: taxAmount,
+        discount,
+        total,
+        payment_method: paymentMethod,
+      });
+
+      setLastSale(sale);
+      cart.clearCart();
+      setDiscount(0);
+      setSelectedCustomer(null);
+      setShowPaymentModal(false);
+      setShowCartModal(false);
+      setShowSuccessModal(true);
+
+      // Refresh products to update stock
+      const updatedProducts = await getProducts({ active_only: true });
+      setProducts(updatedProducts);
+    } catch (error: any) {
+      Alert.alert('Error', error.response?.data?.detail || 'Failed to process sale');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const getCategoryColor = (categoryId?: string) => {
+    const category = categories.find((c) => c.id === categoryId);
+    return category?.color || '#3B82F6';
+  };
+
+  const renderProductCard = ({ item: product }: { item: Product }) => (
+    <TouchableOpacity
+      style={[styles.productCard, { borderLeftColor: getCategoryColor(product.category_id) }]}
+      onPress={() => handleAddToCart(product)}
+      activeOpacity={0.7}
+    >
+      <View style={styles.productImagePlaceholder}>
+        <Ionicons name="cube-outline" size={32} color="#64748B" />
+      </View>
+      <View style={styles.productInfo}>
+        <Text style={styles.productName} numberOfLines={2}>
+          {product.name}
+        </Text>
+        <Text style={styles.productSku}>{product.sku}</Text>
+        <View style={styles.productFooter}>
+          <Text style={styles.productPrice}>{formatCurrency(product.price)}</Text>
+          <Text style={[styles.productStock, product.stock <= product.min_stock && styles.lowStock]}>
+            Stock: {product.stock}
+          </Text>
+        </View>
+      </View>
+      <TouchableOpacity
+        style={styles.addBtn}
+        onPress={() => handleAddToCart(product)}
+      >
+        <Ionicons name="add" size={20} color="#fff" />
+      </TouchableOpacity>
+    </TouchableOpacity>
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#3B82F6" />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const taxRate = settings?.tax_rate || 0;
+  const subtotal = cart.getSubtotal();
+  const taxAmount = cart.getTaxAmount(taxRate);
+  const total = cart.getTotal(taxRate, discount);
+
+  return (
+    <SafeAreaView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.title}>Point of Sale</Text>
+        <TouchableOpacity
+          style={styles.cartBtn}
+          onPress={() => setShowCartModal(true)}
+        >
+          <Ionicons name="cart" size={24} color="#fff" />
+          {cart.items.length > 0 && (
+            <View style={styles.cartBadge}>
+              <Text style={styles.cartBadgeText}>{cart.items.length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Search Bar */}
+      <View style={styles.searchContainer}>
+        <Ionicons name="search" size={20} color="#64748B" style={styles.searchIcon} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search products, SKU, or barcode..."
+          placeholderTextColor="#64748B"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <Ionicons name="close-circle" size={20} color="#64748B" />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Categories */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.categoriesContainer}
+        contentContainerStyle={styles.categoriesContent}
+      >
+        <TouchableOpacity
+          style={[styles.categoryChip, !selectedCategory && styles.categoryChipActive]}
+          onPress={() => setSelectedCategory(null)}
+        >
+          <Text style={[styles.categoryChipText, !selectedCategory && styles.categoryChipTextActive]}>
+            All
+          </Text>
+        </TouchableOpacity>
+        {categories.map((category) => (
+          <TouchableOpacity
+            key={category.id}
+            style={[
+              styles.categoryChip,
+              selectedCategory === category.id && styles.categoryChipActive,
+              { borderColor: category.color },
+            ]}
+            onPress={() => setSelectedCategory(category.id)}
+          >
+            <Text
+              style={[
+                styles.categoryChipText,
+                selectedCategory === category.id && styles.categoryChipTextActive,
+              ]}
+            >
+              {category.name}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+
+      {/* Products Grid */}
+      <FlatList
+        data={filteredProducts}
+        renderItem={renderProductCard}
+        keyExtractor={(item) => item.id}
+        numColumns={2}
+        contentContainerStyle={styles.productsGrid}
+        columnWrapperStyle={styles.productsRow}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3B82F6" />
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Ionicons name="cube-outline" size={64} color="#64748B" />
+            <Text style={styles.emptyText}>No products found</Text>
+          </View>
+        }
+      />
+
+      {/* Bottom Cart Summary */}
+      {cart.items.length > 0 && (
+        <TouchableOpacity
+          style={styles.bottomCartBar}
+          onPress={() => setShowCartModal(true)}
+        >
+          <View style={styles.bottomCartLeft}>
+            <View style={styles.bottomCartItems}>
+              <Text style={styles.bottomCartItemsText}>{cart.items.length} items</Text>
+            </View>
+            <Text style={styles.bottomCartTotal}>{formatCurrency(total)}</Text>
+          </View>
+          <View style={styles.bottomCartRight}>
+            <Text style={styles.viewCartText}>View Cart</Text>
+            <Ionicons name="chevron-forward" size={20} color="#fff" />
+          </View>
+        </TouchableOpacity>
+      )}
+
+      {/* Cart Modal */}
+      <Modal visible={showCartModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.cartModal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Shopping Cart</Text>
+              <TouchableOpacity onPress={() => setShowCartModal(false)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.cartItems}>
+              {cart.items.map((item) => (
+                <View key={item.product_id} style={styles.cartItem}>
+                  <View style={styles.cartItemInfo}>
+                    <Text style={styles.cartItemName}>{item.product_name}</Text>
+                    <Text style={styles.cartItemPrice}>{formatCurrency(item.price)} each</Text>
+                  </View>
+                  <View style={styles.cartItemQuantity}>
+                    <TouchableOpacity
+                      style={styles.qtyBtn}
+                      onPress={() => cart.updateQuantity(item.product_id, item.quantity - 1)}
+                    >
+                      <Ionicons name="remove" size={18} color="#fff" />
+                    </TouchableOpacity>
+                    <Text style={styles.qtyText}>{item.quantity}</Text>
+                    <TouchableOpacity
+                      style={styles.qtyBtn}
+                      onPress={() => {
+                        const product = products.find((p) => p.id === item.product_id);
+                        if (product && item.quantity < product.stock) {
+                          cart.updateQuantity(item.product_id, item.quantity + 1);
+                        }
+                      }}
+                    >
+                      <Ionicons name="add" size={18} color="#fff" />
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.cartItemSubtotal}>{formatCurrency(item.subtotal)}</Text>
+                </View>
+              ))}
+            </ScrollView>
+
+            {/* Customer Selection */}
+            <TouchableOpacity style={styles.customerSelector}>
+              <Ionicons name="person" size={20} color="#64748B" />
+              <Text style={styles.customerText}>
+                {selectedCustomer ? selectedCustomer.name : 'Walk-in Customer'}
+              </Text>
+              <Ionicons name="chevron-down" size={20} color="#64748B" />
+            </TouchableOpacity>
+
+            {/* Cart Summary */}
+            <View style={styles.cartSummary}>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Subtotal</Text>
+                <Text style={styles.summaryValue}>{formatCurrency(subtotal)}</Text>
+              </View>
+              {taxRate > 0 && (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Tax ({taxRate}%)</Text>
+                  <Text style={styles.summaryValue}>{formatCurrency(taxAmount)}</Text>
+                </View>
+              )}
+              {discount > 0 && (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Discount</Text>
+                  <Text style={[styles.summaryValue, { color: '#10B981' }]}>
+                    -{formatCurrency(discount)}
+                  </Text>
+                </View>
+              )}
+              <View style={[styles.summaryRow, styles.totalRow]}>
+                <Text style={styles.totalLabel}>Total</Text>
+                <Text style={styles.totalValue}>{formatCurrency(total)}</Text>
+              </View>
+            </View>
+
+            {/* Action Buttons */}
+            <View style={styles.cartActions}>
+              <TouchableOpacity
+                style={styles.clearCartBtn}
+                onPress={() => {
+                  cart.clearCart();
+                  setShowCartModal(false);
+                }}
+              >
+                <Ionicons name="trash" size={20} color="#EF4444" />
+                <Text style={styles.clearCartText}>Clear</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.checkoutBtn, cart.items.length === 0 && styles.disabledBtn]}
+                onPress={() => {
+                  if (cart.items.length > 0) {
+                    setShowPaymentModal(true);
+                  }
+                }}
+                disabled={cart.items.length === 0}
+              >
+                <Ionicons name="card" size={20} color="#fff" />
+                <Text style={styles.checkoutText}>Checkout</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Payment Modal */}
+      <Modal visible={showPaymentModal} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.paymentModal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Select Payment Method</Text>
+              <TouchableOpacity onPress={() => setShowPaymentModal(false)}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.paymentTotal}>
+              <Text style={styles.paymentTotalLabel}>Total Amount</Text>
+              <Text style={styles.paymentTotalValue}>{formatCurrency(total)}</Text>
+            </View>
+
+            <View style={styles.paymentMethods}>
+              <TouchableOpacity
+                style={styles.paymentMethodBtn}
+                onPress={() => handleCheckout('cash')}
+                disabled={processing}
+              >
+                <View style={[styles.paymentMethodIcon, { backgroundColor: '#10B98122' }]}>
+                  <Ionicons name="cash" size={32} color="#10B981" />
+                </View>
+                <Text style={styles.paymentMethodText}>Cash</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.paymentMethodBtn}
+                onPress={() => handleCheckout('card')}
+                disabled={processing}
+              >
+                <View style={[styles.paymentMethodIcon, { backgroundColor: '#3B82F622' }]}>
+                  <Ionicons name="card" size={32} color="#3B82F6" />
+                </View>
+                <Text style={styles.paymentMethodText}>Card</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.paymentMethodBtn}
+                onPress={() => handleCheckout('transfer')}
+                disabled={processing}
+              >
+                <View style={[styles.paymentMethodIcon, { backgroundColor: '#8B5CF622' }]}>
+                  <Ionicons name="swap-horizontal" size={32} color="#8B5CF6" />
+                </View>
+                <Text style={styles.paymentMethodText}>Transfer</Text>
+              </TouchableOpacity>
+            </View>
+
+            {processing && (
+              <View style={styles.processingOverlay}>
+                <ActivityIndicator size="large" color="#3B82F6" />
+                <Text style={styles.processingText}>Processing...</Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Success Modal */}
+      <Modal visible={showSuccessModal} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.successModal}>
+            <View style={styles.successIcon}>
+              <Ionicons name="checkmark-circle" size={80} color="#10B981" />
+            </View>
+            <Text style={styles.successTitle}>Sale Complete!</Text>
+            <Text style={styles.successInvoice}>
+              Invoice: {lastSale?.invoice_number}
+            </Text>
+            <Text style={styles.successTotal}>
+              Total: {formatCurrency(lastSale?.total || 0)}
+            </Text>
+
+            <View style={styles.successActions}>
+              <TouchableOpacity
+                style={styles.printBtn}
+                onPress={() => {
+                  // TODO: Print receipt
+                  Alert.alert('Print', 'Print functionality coming soon');
+                }}
+              >
+                <Ionicons name="print" size={20} color="#3B82F6" />
+                <Text style={styles.printBtnText}>Print Receipt</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.newSaleBtn}
+                onPress={() => setShowSuccessModal(false)}
+              >
+                <Text style={styles.newSaleBtnText}>New Sale</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  cartBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#3B82F6',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cartBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    backgroundColor: '#EF4444',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cartBadgeText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    height: 48,
+    color: '#fff',
+    fontSize: 16,
+  },
+  categoriesContainer: {
+    maxHeight: 48,
+    marginBottom: 12,
+  },
+  categoriesContent: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  categoryChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    marginRight: 8,
+  },
+  categoryChipActive: {
+    backgroundColor: '#3B82F6',
+    borderColor: '#3B82F6',
+  },
+  categoryChipText: {
+    color: '#94A3B8',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  categoryChipTextActive: {
+    color: '#fff',
+  },
+  productsGrid: {
+    paddingHorizontal: 12,
+    paddingBottom: 100,
+  },
+  productsRow: {
+    justifyContent: 'space-between',
+  },
+  productCard: {
+    width: '48%',
+    backgroundColor: '#1E293B',
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+    borderLeftWidth: 4,
+  },
+  productImagePlaceholder: {
+    width: '100%',
+    height: 80,
+    backgroundColor: '#0F172A',
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  productInfo: {
+    flex: 1,
+  },
+  productName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+    marginBottom: 4,
+  },
+  productSku: {
+    fontSize: 12,
+    color: '#64748B',
+    marginBottom: 8,
+  },
+  productFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  productPrice: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#10B981',
+  },
+  productStock: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  lowStock: {
+    color: '#F59E0B',
+  },
+  addBtn: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#3B82F6',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 100,
+  },
+  emptyText: {
+    color: '#64748B',
+    fontSize: 16,
+    marginTop: 16,
+  },
+  bottomCartBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#3B82F6',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+  },
+  bottomCartLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  bottomCartItems: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  bottomCartItemsText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  bottomCartTotal: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  bottomCartRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  viewCartText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
+  },
+  cartModal: {
+    backgroundColor: '#1E293B',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '90%',
+    paddingBottom: 32,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  cartItems: {
+    maxHeight: 300,
+    paddingHorizontal: 20,
+  },
+  cartItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  cartItemInfo: {
+    flex: 1,
+  },
+  cartItemName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+  },
+  cartItemPrice: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  cartItemQuantity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  qtyBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#334155',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  qtyText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    minWidth: 24,
+    textAlign: 'center',
+  },
+  cartItemSubtotal: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+    marginLeft: 16,
+    minWidth: 70,
+    textAlign: 'right',
+  },
+  customerSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0F172A',
+    marginHorizontal: 20,
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 12,
+    gap: 10,
+  },
+  customerText: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 14,
+  },
+  cartSummary: {
+    padding: 20,
+    gap: 8,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  summaryLabel: {
+    fontSize: 14,
+    color: '#94A3B8',
+  },
+  summaryValue: {
+    fontSize: 14,
+    color: '#fff',
+  },
+  totalRow: {
+    marginTop: 8,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+  },
+  totalLabel: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  totalValue: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#10B981',
+  },
+  cartActions: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    gap: 12,
+  },
+  clearCartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    backgroundColor: '#EF444422',
+  },
+  clearCartText: {
+    color: '#EF4444',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  checkoutBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: '#3B82F6',
+  },
+  disabledBtn: {
+    opacity: 0.5,
+  },
+  checkoutText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  paymentModal: {
+    backgroundColor: '#1E293B',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingBottom: 32,
+  },
+  paymentTotal: {
+    alignItems: 'center',
+    padding: 24,
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  paymentTotalLabel: {
+    fontSize: 14,
+    color: '#94A3B8',
+    marginBottom: 8,
+  },
+  paymentTotalValue: {
+    fontSize: 36,
+    fontWeight: '700',
+    color: '#10B981',
+  },
+  paymentMethods: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 20,
+    padding: 24,
+  },
+  paymentMethodBtn: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  paymentMethodIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  paymentMethodText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+  },
+  processingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15,23,42,0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+  },
+  processingText: {
+    color: '#fff',
+    fontSize: 16,
+    marginTop: 12,
+  },
+  successModal: {
+    backgroundColor: '#1E293B',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    alignItems: 'center',
+    paddingVertical: 40,
+    paddingHorizontal: 20,
+  },
+  successIcon: {
+    marginBottom: 20,
+  },
+  successTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#fff',
+    marginBottom: 12,
+  },
+  successInvoice: {
+    fontSize: 16,
+    color: '#94A3B8',
+    marginBottom: 8,
+  },
+  successTotal: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#10B981',
+    marginBottom: 32,
+  },
+  successActions: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  printBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: '#3B82F622',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+  },
+  printBtnText: {
+    color: '#3B82F6',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  newSaleBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: '#10B981',
+  },
+  newSaleBtnText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+});
