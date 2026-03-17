@@ -123,6 +123,9 @@ export const deletePurchase = (id: string) => api.delete(`/purchases/${id}`);
 export const getExpenseCategories = () => api.get<ExpenseCategory[]>('/expense-categories').then(res => res.data);
 export const createExpenseCategory = (data: Omit<ExpenseCategory, 'id'>) =>
   api.post<ExpenseCategory>('/expense-categories', data).then(res => res.data);
+export const updateExpenseCategory = (id: string, data: Omit<ExpenseCategory, 'id'>) =>
+  api.put<ExpenseCategory>(`/expense-categories/${id}`, data).then(res => res.data);
+export const deleteExpenseCategory = (id: string) => api.delete(`/expense-categories/${id}`);
 
 // Expenses
 export const getExpenses = (params?: { category_id?: string; start_date?: string; end_date?: string }) =>

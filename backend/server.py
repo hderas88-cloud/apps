@@ -1,5 +1,6 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Query
+from fastapi import FastAPI, APIRouter, HTTPException, Query, Depends
 from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -13,6 +14,8 @@ from datetime import datetime, timedelta
 from bson import ObjectId
 import io
 from enum import Enum
+import hashlib
+import secrets
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -28,11 +31,19 @@ app = FastAPI(title="Business Management API")
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Security
+security = HTTPBearer(auto_error=False)
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 # ===== ENUMS =====
+class UserRole(str, Enum):
+    ADMIN = "admin"
+    VENDEDOR = "vendedor"
+    CAJERO = "cajero"
+
 class PaymentMethod(str, Enum):
     CASH = "cash"
     CARD = "card"
@@ -50,6 +61,57 @@ class MovementType(str, Enum):
     ADJUSTMENT = "adjustment"
     SALE = "sale"
     PURCHASE = "purchase"
+
+# ===== AUTH MODELS =====
+class UserBase(BaseModel):
+    email: str
+    name: str
+    role: UserRole = UserRole.VENDEDOR
+    is_active: bool = True
+
+class UserCreate(BaseModel):
+    email: str
+    name: str
+    password: str
+    role: UserRole = UserRole.VENDEDOR
+
+class User(UserBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+class UserInDB(User):
+    password_hash: str
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: dict
+
+# ===== AUTH FUNCTIONS =====
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def verify_password(password: str, password_hash: str) -> bool:
+    return hash_password(password) == password_hash
+
+def generate_token() -> str:
+    return secrets.token_urlsafe(32)
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> Optional[User]:
+    if not credentials:
+        return None
+    token = credentials.credentials
+    session = await db.sessions.find_one({"token": token, "expires_at": {"$gt": datetime.utcnow()}})
+    if not session:
+        return None
+    user = await db.users.find_one({"id": session["user_id"]})
+    if not user:
+        return None
+    return User(**user)
 
 # ===== MODELS =====
 class CategoryBase(BaseModel):
@@ -287,6 +349,108 @@ async def log_inventory_movement(product_id: str, product_name: str, movement_ty
         notes=notes
     )
     await db.inventory_movements.insert_one(movement.model_dump())
+
+# ===== AUTH ENDPOINTS =====
+@api_router.post("/auth/register", response_model=Token)
+async def register(user_data: UserCreate):
+    # Check if user exists
+    existing = await db.users.find_one({"email": user_data.email.lower()})
+    if existing:
+        raise HTTPException(status_code=400, detail="El correo ya está registrado")
+    
+    # Create user
+    user = UserInDB(
+        email=user_data.email.lower(),
+        name=user_data.name,
+        role=user_data.role,
+        password_hash=hash_password(user_data.password)
+    )
+    await db.users.insert_one(user.model_dump())
+    
+    # Create session
+    token = generate_token()
+    session = {
+        "token": token,
+        "user_id": user.id,
+        "created_at": datetime.utcnow(),
+        "expires_at": datetime.utcnow() + timedelta(days=30)
+    }
+    await db.sessions.insert_one(session)
+    
+    return Token(
+        access_token=token,
+        user={"id": user.id, "email": user.email, "name": user.name, "role": user.role}
+    )
+
+@api_router.post("/auth/login", response_model=Token)
+async def login(credentials: LoginRequest):
+    user = await db.users.find_one({"email": credentials.email.lower()})
+    if not user:
+        raise HTTPException(status_code=401, detail="Credenciales inválidas")
+    
+    if not verify_password(credentials.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Credenciales inválidas")
+    
+    if not user.get("is_active", True):
+        raise HTTPException(status_code=401, detail="Usuario desactivado")
+    
+    # Create session
+    token = generate_token()
+    session = {
+        "token": token,
+        "user_id": user["id"],
+        "created_at": datetime.utcnow(),
+        "expires_at": datetime.utcnow() + timedelta(days=30)
+    }
+    await db.sessions.insert_one(session)
+    
+    return Token(
+        access_token=token,
+        user={"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}
+    )
+
+@api_router.post("/auth/logout")
+async def logout(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    if credentials:
+        await db.sessions.delete_one({"token": credentials.credentials})
+    return {"message": "Sesión cerrada"}
+
+@api_router.get("/auth/me")
+async def get_me(current_user: User = Depends(get_current_user)):
+    if not current_user:
+        raise HTTPException(status_code=401, detail="No autenticado")
+    return {"id": current_user.id, "email": current_user.email, "name": current_user.name, "role": current_user.role}
+
+@api_router.get("/users", response_model=List[dict])
+async def get_users(current_user: User = Depends(get_current_user)):
+    if not current_user or current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo administradores pueden ver usuarios")
+    users = await db.users.find().to_list(1000)
+    return [{"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"], "is_active": u.get("is_active", True)} for u in users]
+
+@api_router.put("/users/{user_id}")
+async def update_user(user_id: str, role: UserRole = None, is_active: bool = None, current_user: User = Depends(get_current_user)):
+    if not current_user or current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo administradores pueden modificar usuarios")
+    
+    update_data = {}
+    if role is not None:
+        update_data["role"] = role
+    if is_active is not None:
+        update_data["is_active"] = is_active
+    
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No hay datos para actualizar")
+    
+    result = await db.users.find_one_and_update(
+        {"id": user_id},
+        {"$set": update_data},
+        return_document=True
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    
+    return {"id": result["id"], "email": result["email"], "name": result["name"], "role": result["role"], "is_active": result.get("is_active", True)}
 
 # ===== CATEGORIES ENDPOINTS =====
 @api_router.get("/categories", response_model=List[Category])
@@ -754,6 +918,37 @@ async def create_expense_category(category: ExpenseCategoryBase):
     cat_obj = ExpenseCategory(**category.model_dump())
     await db.expense_categories.insert_one(cat_obj.model_dump())
     return cat_obj
+
+@api_router.put("/expense-categories/{category_id}", response_model=ExpenseCategory)
+async def update_expense_category(category_id: str, category: ExpenseCategoryBase):
+    result = await db.expense_categories.find_one_and_update(
+        {"id": category_id},
+        {"$set": category.model_dump()},
+        return_document=True
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail="Categoría de gasto no encontrada")
+    return ExpenseCategory(**result)
+
+@api_router.delete("/expense-categories/{category_id}")
+async def delete_expense_category(category_id: str):
+    # Check if there are expenses using this category
+    expenses_count = await db.expenses.count_documents({"category_id": category_id})
+    if expenses_count > 0:
+        raise HTTPException(status_code=400, detail=f"No se puede eliminar: hay {expenses_count} gastos asociados")
+    
+    result = await db.expense_categories.delete_one({"id": category_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Categoría no encontrada")
+    return {"message": "Categoría eliminada"}
+
+# ===== SALE DETAIL ENDPOINT =====
+@api_router.get("/sales/{sale_id}", response_model=Sale)
+async def get_sale(sale_id: str):
+    sale = await db.sales.find_one({"id": sale_id})
+    if not sale:
+        raise HTTPException(status_code=404, detail="Venta no encontrada")
+    return Sale(**sale)
 
 # ===== EXPENSES ENDPOINTS =====
 @api_router.get("/expenses", response_model=List[Expense])

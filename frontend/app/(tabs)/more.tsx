@@ -19,6 +19,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 import {
   getSettings,
   updateSettings,
@@ -35,6 +37,9 @@ import {
   updateCategory,
   deleteCategory,
   getExpenseCategories,
+  createExpenseCategory,
+  updateExpenseCategory,
+  deleteExpenseCategory,
   getExpenses,
   createExpense,
   deleteExpense,
@@ -45,9 +50,13 @@ import {
   getInvoices,
   payInvoice,
   cancelInvoice,
+  getSales,
+  getSale,
+  getPurchase,
 } from '../../src/services/api';
-import { Settings, Customer, Supplier, Category, ExpenseCategory, Expense, Product, Purchase, Invoice, PaymentMethod, PurchasePaymentStatus } from '../../src/types';
+import { Settings, Customer, Supplier, Category, ExpenseCategory, Expense, Product, Purchase, Invoice, PaymentMethod, PurchasePaymentStatus, Sale } from '../../src/types';
 import { formatCurrency, formatDate, formatDateTime } from '../../src/utils/formatters';
+import { useAuth } from '../../src/context/AuthContext';
 
 type ModalType = 'customers' | 'suppliers' | 'categories' | 'expenses' | 'settings' | 'purchases' | 'invoices' | null;
 
