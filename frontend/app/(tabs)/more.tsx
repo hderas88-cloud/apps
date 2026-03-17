@@ -115,6 +115,15 @@ export default function More() {
     sku_prefix: '',
   });
 
+  // New user form
+  const [showAddUserForm, setShowAddUserForm] = useState(false);
+  const [newUserForm, setNewUserForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+    role: 'vendedor' as UserRole,
+  });
+
   const fetchAllData = async () => {
     try {
       const [settingsData, customersData, suppliersData, categoriesData, expCategoriesData, expensesData, productsData, purchasesData, invoicesData] = await Promise.all([
@@ -204,6 +213,41 @@ export default function More() {
       Alert.alert('Éxito', currentActive ? 'Usuario desactivado' : 'Usuario activado');
     } catch (error) {
       Alert.alert('Error', 'Error al actualizar usuario');
+    }
+  };
+
+  const handleCreateUser = async () => {
+    if (!newUserForm.name || !newUserForm.email || !newUserForm.password) {
+      Alert.alert('Error', 'Completa todos los campos');
+      return;
+    }
+    if (newUserForm.password.length < 6) {
+      Alert.alert('Error', 'La contraseña debe tener al menos 6 caracteres');
+      return;
+    }
+    
+    setSaving(true);
+    try {
+      await api.post('/auth/register', {
+        name: newUserForm.name,
+        email: newUserForm.email,
+        password: newUserForm.password,
+        role: newUserForm.role,
+      });
+      
+      // Reload users
+      const usersData = await api.get('/users');
+      setUsers(usersData.data);
+      
+      // Reset form
+      setNewUserForm({ name: '', email: '', password: '', role: 'vendedor' });
+      setShowAddUserForm(false);
+      Alert.alert('Éxito', 'Usuario creado correctamente');
+    } catch (error: any) {
+      const message = error.response?.data?.detail || 'Error al crear usuario';
+      Alert.alert('Error', message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1358,15 +1402,89 @@ export default function More() {
 
       {/* Users Modal (Admin Only) */}
       <Modal visible={activeModal === 'users'} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Gestión de Usuarios</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
+              <TouchableOpacity onPress={() => { setActiveModal(null); setShowAddUserForm(false); }}>
                 <Ionicons name="close" size={24} color="#fff" />
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.formContainer}>
+              {/* Add User Button */}
+              {!showAddUserForm && (
+                <TouchableOpacity style={styles.addItemBtn} onPress={() => setShowAddUserForm(true)}>
+                  <Ionicons name="person-add" size={20} color="#fff" />
+                  <Text style={styles.addItemBtnText}>Agregar Usuario</Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Add User Form */}
+              {showAddUserForm && (
+                <View style={styles.addUserForm}>
+                  <Text style={styles.addUserFormTitle}>Nuevo Usuario</Text>
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Nombre *</Text>
+                    <TextInput
+                      style={styles.formInput}
+                      placeholder="Nombre completo"
+                      placeholderTextColor="#64748B"
+                      value={newUserForm.name}
+                      onChangeText={(t) => setNewUserForm({ ...newUserForm, name: t })}
+                    />
+                  </View>
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Correo *</Text>
+                    <TextInput
+                      style={styles.formInput}
+                      placeholder="correo@ejemplo.com"
+                      placeholderTextColor="#64748B"
+                      value={newUserForm.email}
+                      onChangeText={(t) => setNewUserForm({ ...newUserForm, email: t.toLowerCase() })}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                    />
+                  </View>
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Contraseña *</Text>
+                    <TextInput
+                      style={styles.formInput}
+                      placeholder="Mínimo 6 caracteres"
+                      placeholderTextColor="#64748B"
+                      value={newUserForm.password}
+                      onChangeText={(t) => setNewUserForm({ ...newUserForm, password: t })}
+                      secureTextEntry
+                    />
+                  </View>
+                  <View style={styles.formGroup}>
+                    <Text style={styles.formLabel}>Rol</Text>
+                    <View style={styles.roleSelector}>
+                      {(['admin', 'vendedor', 'cajero'] as UserRole[]).map((role) => (
+                        <TouchableOpacity
+                          key={role}
+                          style={[styles.roleSelectorOption, newUserForm.role === role && styles.roleSelectorOptionActive]}
+                          onPress={() => setNewUserForm({ ...newUserForm, role })}
+                        >
+                          <Text style={[styles.roleSelectorText, newUserForm.role === role && styles.roleSelectorTextActive]}>
+                            {role === 'admin' ? 'Admin' : role === 'vendedor' ? 'Vendedor' : 'Cajero'}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                  <View style={styles.addUserFormActions}>
+                    <TouchableOpacity style={styles.cancelUserBtn} onPress={() => { setShowAddUserForm(false); setNewUserForm({ name: '', email: '', password: '', role: 'vendedor' }); }}>
+                      <Text style={styles.cancelUserBtnText}>Cancelar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.createUserBtn} onPress={handleCreateUser} disabled={saving}>
+                      {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.createUserBtnText}>Crear Usuario</Text>}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* Users List */}
+              <Text style={styles.sectionTitle}>Usuarios Registrados ({users.length})</Text>
               {users.length === 0 ? (
                 <Text style={styles.emptyText}>No hay usuarios registrados</Text>
               ) : (
@@ -1381,6 +1499,11 @@ export default function More() {
                         {u.id === user?.id && (
                           <View style={styles.currentUserBadge}>
                             <Text style={styles.currentUserBadgeText}>Tú</Text>
+                          </View>
+                        )}
+                        {!u.is_active && (
+                          <View style={styles.inactiveBadge}>
+                            <Text style={styles.inactiveBadgeText}>Inactivo</Text>
                           </View>
                         )}
                       </View>
@@ -1427,12 +1550,12 @@ export default function More() {
               <View style={styles.userInfoNote}>
                 <Ionicons name="information-circle" size={18} color="#64748B" />
                 <Text style={styles.userInfoNoteText}>
-                  Los nuevos usuarios pueden registrarse desde la pantalla de login. Toca los badges de rol para cambiar permisos.
+                  Toca los badges de rol para cambiar permisos. El icono rojo desactiva el usuario.
                 </Text>
               </View>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -1612,4 +1735,19 @@ const styles = StyleSheet.create({
   toggleActiveBtnActive: {},
   userInfoNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#0F172A', padding: 14, borderRadius: 12, marginTop: 16 },
   userInfoNoteText: { flex: 1, color: '#64748B', fontSize: 13, lineHeight: 18 },
+  // Add User Form
+  addUserForm: { backgroundColor: '#0F172A', padding: 16, borderRadius: 12, marginBottom: 16 },
+  addUserFormTitle: { fontSize: 16, fontWeight: '600', color: '#fff', marginBottom: 16 },
+  roleSelector: { flexDirection: 'row', gap: 8 },
+  roleSelectorOption: { flex: 1, paddingVertical: 10, borderRadius: 8, backgroundColor: '#1E293B', alignItems: 'center' },
+  roleSelectorOptionActive: { backgroundColor: '#6366F1' },
+  roleSelectorText: { color: '#94A3B8', fontSize: 13, fontWeight: '500' },
+  roleSelectorTextActive: { color: '#fff' },
+  addUserFormActions: { flexDirection: 'row', gap: 12, marginTop: 16 },
+  cancelUserBtn: { flex: 1, paddingVertical: 12, borderRadius: 10, backgroundColor: '#334155', alignItems: 'center' },
+  cancelUserBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  createUserBtn: { flex: 2, paddingVertical: 12, borderRadius: 10, backgroundColor: '#10B981', alignItems: 'center' },
+  createUserBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  inactiveBadge: { backgroundColor: '#EF444422', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginLeft: 4 },
+  inactiveBadgeText: { color: '#EF4444', fontSize: 11, fontWeight: '600' },
 });

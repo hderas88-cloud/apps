@@ -151,21 +151,11 @@ export default function Products() {
 
   const openAddModal = async () => {
     setEditingProduct(null);
-    let autoSku = '';
     
-    // Generate SKU if auto_sku is enabled
-    if (settings?.auto_sku) {
-      try {
-        const result = await generateSku();
-        autoSku = result.sku;
-      } catch (error) {
-        console.error('Error generating SKU:', error);
-      }
-    }
-    
+    // Don't generate SKU here - it will be generated on save if auto_sku is enabled
     setFormData({
       name: '',
-      sku: autoSku,
+      sku: '',
       category_id: categories[0]?.id || '',
       price: '',
       cost: '',
@@ -541,15 +531,18 @@ export default function Products() {
 
               <View style={styles.formRow}>
                 <View style={[styles.formGroup, { flex: 1 }]}>
-                  <Text style={styles.formLabel}>SKU *</Text>
+                  <Text style={styles.formLabel}>SKU {!settings?.auto_sku && '*'}</Text>
                   <TextInput
                     style={styles.formInput}
-                    placeholder="SKU"
+                    placeholder={settings?.auto_sku && !editingProduct ? "Se generará automáticamente" : "SKU"}
                     placeholderTextColor="#64748B"
                     value={formData.sku}
                     onChangeText={(text) => setFormData({ ...formData, sku: text })}
                     editable={!editingProduct}
                   />
+                  {settings?.auto_sku && !editingProduct && !formData.sku && (
+                    <Text style={styles.autoSkuHint}>Deja vacío para generar código automático</Text>
+                  )}
                 </View>
                 <View style={[styles.formGroup, { flex: 1, marginLeft: 12 }]}>
                   <Text style={styles.formLabel}>Código de Barras</Text>
@@ -869,4 +862,5 @@ const styles = StyleSheet.create({
   countCancelBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
   countSaveBtn: { flex: 2, paddingVertical: 14, borderRadius: 12, backgroundColor: '#10B981', alignItems: 'center' },
   countSaveBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  autoSkuHint: { color: '#10B981', fontSize: 11, marginTop: 4 },
 });

@@ -523,12 +523,25 @@ async def get_product_by_barcode(barcode: str):
 
 @api_router.post("/products", response_model=Product)
 async def create_product(product: ProductBase):
-    # Check if SKU already exists
-    existing = await db.products.find_one({"sku": product.sku})
-    if existing:
-        raise HTTPException(status_code=400, detail="SKU already exists")
+    sku = product.sku
     
-    prod_obj = Product(**product.model_dump())
+    # Auto-generate SKU if empty and auto_sku is enabled
+    if not sku or sku.strip() == '':
+        settings = await db.settings.find_one({"id": "settings"})
+        if settings and settings.get("auto_sku", False):
+            sku = await get_next_sku()
+        else:
+            raise HTTPException(status_code=400, detail="SKU es requerido")
+    
+    # Check if SKU already exists
+    existing = await db.products.find_one({"sku": sku})
+    if existing:
+        raise HTTPException(status_code=400, detail="SKU ya existe")
+    
+    # Create product with the SKU
+    product_data = product.model_dump()
+    product_data["sku"] = sku
+    prod_obj = Product(**product_data)
     await db.products.insert_one(prod_obj.model_dump())
     
     # Log initial stock if any
